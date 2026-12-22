@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zentalio · Install</title>
+<meta name="description" content="Install Zentalio, a quiet reading firmware for the Metalio E-Ink 4 Plus, from your browser.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/zentalio-mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/poppins-light.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="enso" role="img" aria-label="Zentalio logo: a brush circle"></div>
+  <h1 class="wordmark"><span class="visually-hidden">Zentalio</span></h1>
+  <p class="tagline">A quiet reading firmware<br>for the Metalio E-Ink 4 Plus</p>
+  <a class="descend" href="#install" aria-label="Go to install"><span></span></a>
+</header>
+
+<main>
+
+<section id="install" class="install" aria-labelledby="install-title">
+  <p class="eyebrow" id="install-title">Install</p>
+
+  <ol class="steps">
+    <li class="step">
+      <div class="numeral" aria-hidden="true"><i></i></div>
+      <div class="step-body">
+        <h2>Connect</h2>
+        <p>Turn the reader on; the cable alone does not wake it. Connect it to this computer with a USB-C cable
+          that carries data, and close the USB Drive screen if it is open.</p>
+        <p>Use Chrome or Edge on a computer. Phones and other browsers cannot reach the device.</p>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="numeral" aria-hidden="true"><i></i><i></i></div>
+      <div class="step-body">
+        <h2>Choose</h2>
+        <div class="choices" id="choices" role="radiogroup" aria-label="Firmware">
+          <p class="quiet" id="choices-loading">Looking for firmware…</p>
+        </div>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="numeral" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="step-body">
+        <h2>Install</h2>
+        <p id="install-hint">Your books and settings stay on the SD card. Keep the cable still until the circle closes.</p>
+        <p class="quiet">This installer is new and has not yet been used on a real reader. If it stops, it is safe to try again, and
+          <a href="#by-hand">installing by hand</a> does the same job.</p>
+
+        <div class="stage" id="stage" data-state="idle">
+          <button class="button" id="install-button" type="button" disabled>Connect and install</button>
+
+          <div class="progress" aria-live="polite">
+            <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="ring-track" cx="60" cy="60" r="54"></circle>
+              <circle class="ring-ink" id="ring" cx="60" cy="60" r="54"></circle>
+            </svg>
+            <p class="percent"><span id="percent">0</span><small>%</small></p>
+          </div>
+
+          <p class="status" id="status" role="status"></p>
+          <button class="button" id="retry-button" type="button" hidden>Try again</button>
+          <button class="link" id="all-ports-button" type="button" hidden>Show every serial device instead</button>
+        </div>
+
+        <p class="unsupported" id="unsupported" hidden>This browser cannot talk to USB devices.
+          Open this page in Chrome or Edge on a computer, or <a href="#by-hand">install by hand</a>.</p>
+        <noscript><p class="unsupported">The installer needs JavaScript. The <code>zentalio-…-factory.bin</code>
+          files are on the <a href="https://github.com/mikstraz/Zentalio/releases">releases page</a>.</p></noscript>
+      </div>
+    </li>
+  </ol>
+
+  <details class="log">
+    <summary>Details</summary>
+    <pre id="log" aria-label="Install log"></pre>
+  </details>
+</section>
+
+<div class="dash" aria-hidden="true"></div>
+
+<section class="inside" aria-labelledby="inside-title">
+  <p class="eyebrow" id="inside-title">Inside</p>
+  <div class="gallery">
+    <figure><img src="assets/home-today.png" alt="Home: the current book's cover and progress" width="342" height="608"><figcaption>Today</figcaption></figure>
+    <figure><img src="assets/library.png" alt="Library: six book covers to a page, with their titles" width="342" height="608"><figcaption>Library</figcaption></figure>
+    <figure><img src="assets/home-highlights.png" alt="Highlights: a saved passage on a dark card" width="342" height="608"><figcaption>Highlights</figcaption></figure>
+    <figure><img src="assets/home-goals.png" alt="Goals: rings for the yearly book goal and reading time" width="342" height="608"><figcaption>Goals</figcaption></figure>
+    <figure><img src="assets/home-meditate.png" alt="Meditate: a ring with one part for each minute, and the session lengths" width="342" height="608"><figcaption>Meditate</figcaption></figure>
+    <figure><img src="assets/sleep.png" alt="Sleep screen: the book you are reading, your progress and the brush circle" width="342" height="608"><figcaption>Asleep</figcaption></figure>
+  </div>
+  <ul class="features">
+    <li><strong>Read aloud</strong> Two natural voices, on the device, with no connection.</li>
+    <li><strong>A calm home</strong> Your book, a saved passage, your goals and your reading time, one page each.</li>
+    <li><strong>Covers first</strong> The library opens on your books' covers. Swipe through them.</li>
+    <li><strong>A quiet timer</strong> Meditate for five to thirty minutes. The build with read aloud adds a calm tone and bells.</li>
+    <li><strong>A resting page</strong> Asleep, the reader shows your book, how far you are and your streak.</li>
+  </ul>
+</section>
+
+<div class="dash" aria-hidden="true"></div>
+
+<section class="notes" aria-labelledby="notes-title">
+  <p class="eyebrow" id="notes-title">Good to know</p>
+
+  <details>
+    <summary>Before you install</summary>
+    <p>Zentalio is new. It has been tested in a desktop simulator only and has not yet run on a real reader, so
+      expect rough edges. Installing replaces the firmware on the reader; the books, highlights and settings on the
+      SD card are not touched. Charge the reader first, and do not unplug it while the circle is filling.</p>
+    <p>When the circle closes, the reader restarts by itself. If its screen stays still, press the power button.</p>
+  </details>
+
+  <details>
+    <summary>If the reader is not found</summary>
+    <p>Check that the cable carries data (many charge-only cables do not), that the reader is on, and that its
+      USB Drive screen is closed. In the browser's list it usually appears as <em>USB JTAG/serial debug unit</em>.</p>
+    <p>On Linux the browser may not be allowed to open the port. Add this rule once, then plug the reader in
+      again:</p>
+    <pre class="command">echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", MODE="0666"' | sudo tee /etc/udev/rules.d/99-esp.rules
+sudo udevadm control --reload</pre>
+    <p>Or add your user to the group that owns serial ports (<code>uucp</code> on Arch, <code>dialout</code> on
+      Debian, Ubuntu and Fedora), then log out and in.</p>
+    <p>If it still does not appear, try download mode: <span id="download-mode">turn the reader off, hold the
+      Confirm key, and press the power key while you hold it</span>. The screen does not change in this mode.
+      This step comes from the chip's documentation and is not yet confirmed on this reader.</p>
+  </details>
+
+  <details>
+    <summary>Which one should I choose?</summary>
+    <p><strong>With read aloud</strong> keeps the voices in the reader's own memory. To make room it uses a single
+      firmware slot, so later updates are installed from this page, over USB.</p>
+    <p><strong>Without read aloud</strong> keeps the standard layout. It can update itself over Wi-Fi from
+      <em>Settings → System → Check for Updates</em>. The meditation timer has no sound in this build.</p>
+  </details>
+
+  <details>
+    <summary>Going back</summary>
+    <p>Zentalio is a fork of <a href="https://github.com/crosspoint-reader/crosspoint-reader">CrossPoint Reader</a>.
+      To return to it, use the <a href="https://crosspointreader.com/install">CrossPoint installer</a>, which
+      has a Metalio entry. Going back has not been tried from Zentalio yet.</p>
+  </details>
+
+  <details id="by-hand">
+    <summary>Install by hand</summary>
+    <p>Download a firmware file from the list below, then write it at address <code>0x0</code> with
+      <a href="https://docs.espressif.com/projects/esptool/">esptool</a>, version 5.5 or newer
+      (<code>pip install --upgrade esptool</code>):</p>
+    <pre class="command" id="manual-command">esptool --chip esp32s31 --port PORT write-flash 0x0 zentalio-factory.bin</pre>
+    <p>Replace <code>PORT</code> with the reader's port: for example <code>/dev/ttyACM0</code> on Linux,
+      <code>/dev/cu.usbmodem101</code> on macOS, or <code>COM5</code> on Windows. Unlike the installer above, this
+      also clears the small settings area inside the reader. If the reader does not start afterwards, press the
+      power button.</p>
+    <ul class="downloads" id="downloads"></ul>
+  </details>
+</section>
+
+</main>
+
+<footer>
+  <div class="seal" aria-hidden="true"></div>
+  <p>Zentalio is free software, built on <a href="https://github.com/crosspoint-reader/crosspoint-reader">CrossPoint Reader</a>.</p>
+  <p><a href="https://github.com/mikstraz/Zentalio">Source</a> · <a href="https://github.com/mikstraz/Zentalio/tree/main/licenses">Licenses</a> · <span id="version"></span></p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
