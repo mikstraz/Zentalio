@@ -920,3 +920,37 @@ Book moves rename the store and its `.deleted` journal (plus recovery sidecars)
 together. The stored source path is informational and is refreshed on the next
 save; the current file path selects the store. Local book deletion cleans up all
 of these sidecars but preserves the independent `My Clippings.txt` export.
+
+## Cover thumbnails (`thumb_<height>.bmp` in a book's cache folder)
+
+A 1-bit BMP of the book's cover, one file for each height a screen asks for.
+An empty file means "this book has no cover". The files beside it record how
+the thumbnail was made (`lib/Epub/Epub.cpp`):
+
+| File | Meaning |
+| --- | --- |
+| `thumb_<height>.bmp.v2` | Empty tag: the thumbnail follows the cover rules of version 2 (`Epub::THUMB_RULES_TAG`) and is final. A thumbnail without the tag is made again. Raise the digit when the rules change. |
+| `thumb_<height>.bmp.try` | State of the attempts; only its size counts. 1: first attempt running. 2: first attempt failed. 3: second attempt running. 4: the result is being settled. An odd size found at start means that the attempt was cut short. |
+| `thumb_<height>.bmp.old` | The thumbnail the book had before, kept until a new one is made. It is put back when both attempts fail. |
+
+A cover gets two attempts at most; then the old thumbnail, or the empty file,
+is tagged as final. An attempt that could not run (no memory, a protected book
+without its key) is not counted.
+
+### `/.crosspoint/covers.done` (Metalio E-Ink4-Plus builds)
+
+The Library's record of the books whose thumbnail is final, so that a pass
+through a large library is done once and continues after a restart
+(`src/components/BookThumbs.cpp`). 12 bytes of key, then one bit for each
+record of the library index, in record order:
+
+| Bytes | Field |
+| --- | --- |
+| 1 | format, 2 |
+| 1 | digit of `Epub::THUMB_RULES_TAG` |
+| 2 | height of the thumbnail in pixels |
+| 8 | state of the library index: book count (2), `nextFirstSeen` (2), size of the index (4) |
+| (book count + 7) / 8 | bit set: the cover of that record is final |
+
+A key that does not match, or a short file, reads as "no bits". The file is
+removed by **Clear Reading Cache**.

@@ -10,9 +10,10 @@
 Zentalio is a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)
 for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
 
-- **Read aloud**: offline text to speech on the device, with two voices
-  (Cassidy and Mark). The voice is stored in the device's internal flash, so it
-  stays when you change the SD card.
+- **Read aloud**: offline text to speech on the device, with six voices
+  (Cassidy, Mark, Hope, Sophia, James and Jasper). The voices are stored in the
+  device's internal flash, so they stay when you change the SD card. The speech
+  engine is very small: the voices do not sound human.
 - **Zentalio home screen**: six pages that you swipe between. **Today** shows
   your book's cover and progress, **Highlights** a random saved clipping (long
   ones scroll) and a list of all the clippings of your recent books, **Goals**
@@ -20,9 +21,17 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
   time** a chart of this week or this month, **Meditate** a meditation timer,
   and **Chess** a game against the computer. The reading numbers come from
   your own reading sessions.
-- **Cover library**: the Library opens on your books' covers, six to a page with
-  their titles. Swipe through the pages and tap a cover to read. The list button
-  opens the full list, with search.
+- **Cover library**: the Library opens on your books' covers. One cover is large
+  in the middle, with the next and the previous book at its sides, and under it
+  are the title, the author and how far you have read. Swipe from book to book
+  and tap the large cover to read. The button at the top right changes the
+  covers to a list with small covers, and back. A book with no cover inside
+  takes an image from its own folder (`cover.jpg`, or an image named like the
+  book), so a Calibre library shows its covers. The
+  [user guide](USER_GUIDE.md#34-library-screen) has the exact rules.
+- **Dark Mode with a matching sleep screen**: CrossPoint's night mode, named
+  Dark Mode here, in **Settings → Display**. A "Dark" or "Light" sleep screen
+  follows it: "Dark" when Dark Mode is on, "Light" when it is off.
 - **One bar for everything**: the bar at the bottom of Home stays on the
   Library, Files, File Transfer, Plugins and Settings screens and marks the one
   that is open.
@@ -35,14 +44,24 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
   time, your streak and your yearly goal, with the Zentalio mark.
 - **Poppins** as the interface font in the Zentalio theme.
 
-> **Status:** tested in the desktop simulator only. It has not run on a real
-> reader yet, so expect rough edges. To go back, the
+> **Status:** new. Version 2.1.2 was installed on a real reader with the web
+> installer. Test builds of version 2.1.3 then ran on that reader over USB: the
+> Home pages, the Library, Settings, the goal dialog and read aloud through the
+> speaker were used there. The release notes of 2.1.3 say which of its changes
+> have been tested on the reader. Highlights, chess, the sleep screen and the
+> controls of the meditation timer have been checked in the desktop simulator
+> only, and the meditation sounds have not been heard on a reader yet, so some
+> things may not work well yet. To go back, the
 > [CrossPoint installer](https://crosspointreader.com/install) has a Metalio
 > entry; going back has not been tried from Zentalio yet.
 
 | Today | Library | Highlights |
 | --- | --- | --- |
 | ![Today page](docs/images/zentalio/home-today.png) | ![Library](docs/images/zentalio/library.png) | ![Highlights page](docs/images/zentalio/home-highlights.png) |
+
+| Library as a list | Dark Mode | Larger text |
+| --- | --- | --- |
+| ![The Library as a list with small covers](docs/images/zentalio/library-list.png) | ![The Today page in Dark Mode](docs/images/zentalio/home-dark.png) | ![A book page at 26 pt](docs/images/zentalio/reading-large.png) |
 
 | Goals | Reading time | Meditate |
 | --- | --- | --- |
@@ -84,7 +103,7 @@ There are two builds:
 
 | Build | Notes |
 | --- | --- |
-| With read aloud | One app slot, so the voice fits in flash. It cannot update itself: install new versions from the web installer, over USB. |
+| With read aloud | One app slot, so the voice fits in flash. It cannot update itself: install new versions from the web installer, over USB. The installer writes only what changed, so an update is shorter than a first install and leaves the voices in place. |
 | Without read aloud | Normal flash layout. **Settings → System → Check for Updates** installs new Zentalio releases from this repository. The meditation timer is silent in this build. |
 
 If the Zentalio home does not appear after installing, choose **Settings →
@@ -150,14 +169,22 @@ table, and devices without read aloud would install it as an update.
 
 ## Read aloud
 
-- While reading, press **Confirm** (or tap the middle of the page) and choose
-  **Read Aloud**. It starts on the current page and turns the pages as it reads.
+- While reading, tap the middle of the page and then the headphones button of
+  the toolbar. (With keys: press **Confirm** and choose **Read Aloud**.) It
+  starts on the current page and turns the pages as it reads.
 - On the Today page, the headphones button opens your book and starts reading
   aloud (EPUB books only).
-- Tap the screen or press **Confirm** or **Back** to stop. Turning or jumping to
-  another page also stops it.
-- Choose the voice and volume in **Settings → Reader → Read Aloud Voice** and
-  **Read Aloud Volume**.
+- **Preparing Voice...** shows until the voice starts, a few seconds later: the
+  reader prepares each sentence before it speaks it. Footnote numbers and
+  symbols it cannot pronounce are left out.
+- The sentence being read is underlined.
+- Tap the middle of the page or press **Confirm** to pause. A panel offers
+  **Continue** and **Stop**. **Back** stops the reading at once. Turning the
+  page yourself or jumping to another place also stops it.
+- Choose the voice, the volume and the speed in **Settings → Reader → Read
+  Aloud Voice**, **Read Aloud Volume** and **Read Aloud Speed**.
+- While it reads, text is drawn without gray smoothing, and a page that
+  contains a picture shows no underline.
 
 ## Licenses
 
@@ -226,7 +253,7 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
   - OPDS browser with saved servers (up to 8), search, pagination, and direct download; hold Back for one second and release in a catalog to return to the main menu
   - OTA update checks and installs from GitHub releases
 
-- **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff, and Zentalio on the Metalio E-Ink 4 Plus), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
+- **Customization**: dark mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff, and Zentalio on the Metalio E-Ink 4 Plus), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
 
 - **Localization**: 34 UI languages and counting, including CJK font fallback and RTL support.
 

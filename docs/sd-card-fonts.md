@@ -91,6 +91,13 @@ Direct fonts offer every whole point size from 8 pt up to a device-dependent
 maximum. The maximum is 22 pt at the standard UI scale and increases on boards
 with a larger UI scale.
 
+While the built-in reading font is chosen and the card holds a direct font
+family, the size list continues above 18 pt in steps of 2 pt. Choosing one of
+those sizes also changes the reading font to a direct font family: one whose
+name starts with `Noto Sans` if there is one, otherwise the first direct font
+family in the font list. A family whose name is longer than 31 characters is
+never chosen this way.
+
 On devices with external RAM, the **Fonts** tab in File Transfer accepts `.ttf`
 and `.otf` uploads as well as `.cpfont` files. To remove a loose font file, delete
 that file from the SD card. The Fonts page can delete families stored in subfolders.
