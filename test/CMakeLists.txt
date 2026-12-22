@@ -105,6 +105,7 @@ add_subdirectory(tts_speech_text)
 add_subdirectory(reading_stats)
 add_subdirectory(meditation)
 add_subdirectory(chess)
+add_subdirectory(highlight_list)
 add_subdirectory(glyph_bitmap)
 add_subdirectory(bmp_stream_writer)
 

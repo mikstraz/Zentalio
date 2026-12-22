@@ -28,10 +28,12 @@
 #include "components/BookThumbs.h"
 #include "components/UITheme.h"
 #if CROSSPOINT_MODERN_THEME
+#include "HighlightsActivity.h"
 #include "activities/meditation/MeditationActivity.h"
 #if CROSSPOINT_CHESS
 #include "activities/chess/ChessActivity.h"
 #endif
+#include "clippings/HighlightListCore.h"
 #include "components/themes/modern/ModernMeditate.h"
 #endif
 #include "fontIds.h"
@@ -232,7 +234,7 @@ void HomeActivity::onEnter() {
   }
   if (modernUi) {
     // The newest book is the one to continue; the others add highlights.
-    loadRecentBooks(5);
+    loadRecentBooks(static_cast<int>(highlightList::MAX_BOOKS));
     hasContinueReading = !recentBooks.empty();
     continueReadingProgress = hasContinueReading ? loadBookProgress(recentBooks.front().path) : -1;
     {
@@ -619,6 +621,8 @@ void HomeActivity::loopModern() {
   // Input edges last one frame, so a frame with input waits for the lock (render()
   // can hold it for seconds while it makes a cover thumb); idle frames never block.
   if (!modernUi->hasWork(mappedInput)) return;
+  std::vector<RecentBook> listBooks;
+  highlightList::Index listIndex;
   {
     RenderLock lock;
     const RecentBook* book = recentBooks.empty() ? nullptr : &recentBooks.front();
@@ -628,6 +632,10 @@ void HomeActivity::loopModern() {
     action = modernUi->handleInput(mappedInput, book, inputRedraw);
     redraw = redraw || inputRedraw;
     if (action == ModernHomeUi::Action::OpenHighlightBook) bookPath = modernUi->highlightBookPath();
+    if (action == ModernHomeUi::Action::Highlights) {
+      listBooks = modernUi->highlightSources();
+      listIndex = modernUi->highlightCounts();
+    }
   }
   if (redraw) requestUpdate();
   switch (action) {
@@ -665,6 +673,20 @@ void HomeActivity::loopModern() {
     case ModernHomeUi::Action::EditGoals:
       // The yearly book goal and the weekly reading goal are Display settings.
       activityManager.goToSettings(SettingsSection::Display);
+      break;
+    case ModernHomeUi::Action::Highlights:
+      // The list opens on top of Home; Home's Highlights page then shows the highlight
+      // picked there, whose place in the list comes back as a PageResult.
+      if (auto list = makeUniqueNoThrow<HighlightsActivity>(renderer, mappedInput, std::move(listBooks), listIndex)) {
+        startActivityForResult(std::move(list), [this](const ActivityResult& result) {
+          const auto* picked = std::get_if<PageResult>(&result.data);
+          if (!picked) return;
+          RenderLock lock;
+          modernUi->showHighlightAt(picked->page);
+        });
+      } else {
+        LOG_ERR("HOME", "OOM: highlights list");
+      }
       break;
     case ModernHomeUi::Action::Meditate:
       // Keep the page's choices, then run the timer over Home; back here, the page

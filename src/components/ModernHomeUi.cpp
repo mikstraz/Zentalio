@@ -21,6 +21,7 @@
 #include "ClippingStore.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
+#include "clippings/HighlightList.h"
 #if CROSSPOINT_CHESS
 #include <Memory.h>
 
@@ -45,6 +46,10 @@ constexpr unsigned long STALE_CHECK_MS = 60 * 1000UL;
 
 // Layout in panel pixels; the shared measures are in modernDraw.
 constexpr int DOTS_HEIGHT = 44;
+// The round button beside a page's title, and the Highlights page's second one left of it.
+constexpr int TOP_BUTTON_GAP = 16;
+constexpr int TOP_BUTTON_X = DESIGN_WIDTH - SIDE - BUTTON;
+constexpr int LIST_BUTTON_X = TOP_BUTTON_X - TOP_BUTTON_GAP - BUTTON;
 constexpr float FULL_TURN = 6.28318531f;
 
 enum class Ink : uint8_t { Solid, Dark, Mid, Faint };
@@ -183,6 +188,15 @@ void drawShuffle(const GfxRenderer& r, const int x, const int y, const int size)
   r.drawLine(x + size * 7 / 8, y + size * 3 / 4, x + size * 7 / 8, y + size / 2, 3, true);
 }
 
+void drawList(const GfxRenderer& r, const int x, const int y, const int size) {
+  // Three lines, each after a dot.
+  for (int row = 1; row <= 3; ++row) {
+    const int lineY = y + row * size / 4;
+    r.fillRect(x + size / 8, lineY - 1, 3, 3, true);
+    r.drawLine(x + size * 3 / 8, lineY, x + size * 7 / 8, lineY, 3, true);
+  }
+}
+
 void drawPencil(const GfxRenderer& r, const int x, const int y, const int size) {
   r.drawLine(x + size / 4, y + size * 3 / 4, x + size * 3 / 4, y + size / 4, 7, true);
   r.drawLine(x + size / 6, y + size * 5 / 6, x + size / 4, y + size * 3 / 4, 3, true);
@@ -222,7 +236,8 @@ void ModernHomeUi::refresh(const std::vector<RecentBook>& books) {
   if (paths != highlightPaths || !highlight.present) {
     highlightPaths = std::move(paths);
     highlightBooks = books;
-    loadHighlight(books);
+    highlightIndex = highlightList::count(highlightBooks);
+    loadHighlight(randomHighlight(false));
   }
   lastStaleCheck = millis();
 }
@@ -258,54 +273,43 @@ bool ModernHomeUi::refreshIfStale(const std::vector<RecentBook>& books) {
   return true;
 }
 
-void ModernHomeUi::loadHighlight(const std::vector<RecentBook>& books, const bool shuffle) {
-  const size_t previous = highlightPick;
+void ModernHomeUi::showHighlightAt(const size_t entry) {
+  if (entry < highlightIndex.total) loadHighlight(entry);
+}
+
+size_t ModernHomeUi::randomHighlight(const bool another) const {
+  const size_t total = highlightIndex.total;
+  if (total == 0) return SIZE_MAX;
+  if (another && total > 1 && highlightPick < total) {
+    const size_t pick = esp_random() % (total - 1);
+    return pick >= highlightPick ? pick + 1 : pick;  // never the one already shown
+  }
+  return esp_random() % total;
+}
+
+void ModernHomeUi::loadHighlight(const size_t entry) {
   highlight = Highlight{};
   highlightText.clear();
   highlightPick = SIZE_MAX;
   quoteScroll = 0;
-  // Count each recent book's highlights, then pick one of them all at random.
-  constexpr size_t MAX_BOOKS = 5;
-  size_t counts[MAX_BOOKS] = {};
-  size_t total = 0;
-  const size_t bookCount = std::min(books.size(), MAX_BOOKS);
-  for (size_t i = 0; i < bookCount; ++i) {
-    if (CLIPPINGS.loadForBook(books[i].path, books[i].title, books[i].author, "epub")) {
-      counts[i] = CLIPPINGS.clippingCount();
-      total += counts[i];
+  size_t book = 0;
+  size_t clippingIndex = 0;
+  if (!highlightIndex.locate(entry, book, clippingIndex) || book >= highlightBooks.size()) return;
+  const RecentBook& source = highlightBooks[book];
+  if (highlightList::load(source)) {
+    const Clipping* clipping = CLIPPINGS.clippingAt(clippingIndex);
+    std::string body;
+    if (clipping && CLIPPINGS.readClippingText(clippingIndex, body) && !body.empty()) {
+      highlight.present = true;
+      highlightPick = entry;
+      highlight.bookPath = source.path;
+      highlight.bookTitle = source.title;
+      highlight.coverBmpPath = source.coverBmpPath;
+      highlight.where = clipping->chapterTitle;
+      highlightText = std::move(body);
     }
-    CLIPPINGS.unload();
   }
-  if (total == 0) return;
-  size_t pick;
-  if (shuffle && total > 1 && previous < total) {
-    pick = esp_random() % (total - 1);
-    if (pick >= previous) ++pick;  // never the one already shown
-  } else {
-    pick = esp_random() % total;
-  }
-  const size_t globalPick = pick;
-  for (size_t i = 0; i < bookCount; ++i) {
-    if (pick >= counts[i]) {
-      pick -= counts[i];
-      continue;
-    }
-    if (CLIPPINGS.loadForBook(books[i].path, books[i].title, books[i].author, "epub")) {
-      const Clipping* clipping = CLIPPINGS.clippingAt(pick);
-      std::string body;
-      if (clipping && CLIPPINGS.readClippingText(pick, body) && !body.empty()) {
-        highlight.present = true;
-        highlightPick = globalPick;
-        highlight.bookPath = books[i].path;
-        highlight.bookTitle = books[i].title;
-        highlight.coverBmpPath = books[i].coverBmpPath;
-        highlight.where = clipping->chapterTitle;
-        highlightText = std::move(body);
-      }
-    }
-    CLIPPINGS.unload();
-    break;
-  }
+  CLIPPINGS.unload();
   if (highlight.present) wrapHighlight(highlightText);
 }
 
@@ -507,11 +511,17 @@ void ModernHomeUi::drawToday(const RecentBook* book, const int progressPercent) 
 }
 
 void ModernHomeUi::drawHighlight() const {
-  text(renderer, Role::Title, SIDE, MAIN_TOP + 52, tr(STR_HIGHLIGHTS), true, EpdFontFamily::BOLD);
-  const int buttonX = DESIGN_WIDTH - SIDE - 64;
+  // The title steps down a size when a translation is too wide beside the buttons.
+  const char* heading = tr(STR_HIGHLIGHTS);
+  const int headingRoom = (highlight.present ? LIST_BUTTON_X - TOP_BUTTON_GAP : DESIGN_WIDTH - SIDE) - SIDE;
+  const Role headingRole =
+      width(renderer, Role::Title, heading, EpdFontFamily::BOLD) <= headingRoom ? Role::Title : Role::Heading;
+  text(renderer, headingRole, SIDE, MAIN_TOP + 52, heading, true, EpdFontFamily::BOLD);
   if (highlight.present) {
-    drawRoundButton(renderer, buttonX, MAIN_TOP, BUTTON);
-    drawShuffle(renderer, buttonX + 16, MAIN_TOP + 16, 32);
+    drawRoundButton(renderer, LIST_BUTTON_X, MAIN_TOP, BUTTON);
+    drawList(renderer, LIST_BUTTON_X + 16, MAIN_TOP + 16, 32);
+    drawRoundButton(renderer, TOP_BUTTON_X, MAIN_TOP, BUTTON);
+    drawShuffle(renderer, TOP_BUTTON_X + 16, MAIN_TOP + 16, 32);
   }
 
   const int cardTop = MAIN_TOP + 64 + 24;
@@ -601,9 +611,8 @@ void ModernHomeUi::drawNoClock(const int top) const {
 
 void ModernHomeUi::drawGoals() const {
   text(renderer, Role::Title, SIDE, MAIN_TOP + 52, tr(STR_READING_GOALS), true, EpdFontFamily::BOLD);
-  const int buttonX = DESIGN_WIDTH - SIDE - 64;
-  drawRoundButton(renderer, buttonX, MAIN_TOP, BUTTON);
-  drawPencil(renderer, buttonX + 16, MAIN_TOP + 16, 32);
+  drawRoundButton(renderer, TOP_BUTTON_X, MAIN_TOP, BUTTON);
+  drawPencil(renderer, TOP_BUTTON_X + 16, MAIN_TOP + 16, 32);
 
   const int areaTop = MAIN_TOP + 64;
   const int areaBottom = mainBottom(renderer);
@@ -833,7 +842,8 @@ ModernHomeUi::Action ModernHomeUi::handleInput(MappedInputManager& input, const 
       goPage(x < DESIGN_WIDTH / 2 ? -1 : 1);
       return Action::None;
     }
-    const bool inTopButton = y >= MAIN_TOP && y < MAIN_TOP + 64 && x >= DESIGN_WIDTH - SIDE - 64;
+    const bool inButtonRow = y >= MAIN_TOP && y < MAIN_TOP + BUTTON;
+    const bool inTopButton = inButtonRow && x >= TOP_BUTTON_X;
     switch (page) {
       case 0:
         if (!book) return Action::Library;
@@ -846,10 +856,12 @@ ModernHomeUi::Action ModernHomeUi::handleInput(MappedInputManager& input, const 
         return Action::None;
       case 1:
         if (inTopButton && highlight.present) {
-          loadHighlight(highlightBooks, true);
+          loadHighlight(randomHighlight(true));
           redraw = true;
           return Action::None;
         }
+        // The list button; the gap between the two buttons counts as part of it.
+        if (inButtonRow && highlight.present && x >= LIST_BUTTON_X - TOP_BUTTON_GAP / 2) return Action::Highlights;
         if (highlight.present && y >= mainBottom(renderer) - 32 - 90) return Action::OpenHighlightBook;
         if (highlight.present) {
           // Upper half of the card scrolls back, lower half forward.
@@ -937,7 +949,7 @@ ModernHomeUi::Action ModernHomeUi::handleInput(MappedInputManager& input, const 
         return book ? Action::OpenBook : Action::Library;
       case 1:
         if (highlight.present) {
-          loadHighlight(highlightBooks, true);
+          loadHighlight(randomHighlight(true));
           redraw = true;
         }
         return Action::None;

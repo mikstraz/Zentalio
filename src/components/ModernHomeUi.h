@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "RecentBooksStore.h"
+#include "clippings/HighlightListCore.h"
 #if CROSSPOINT_CHESS
 #include "components/themes/modern/ModernChess.h"
 #endif
@@ -28,6 +29,7 @@ class ModernHomeUi {
     None,
     OpenBook,           // the book to continue
     OpenHighlightBook,  // the book of the shown highlight: highlightBookPath()
+    Highlights,         // the list of every highlight of the recent books
     ReadAloud,
     Library,
     Files,
@@ -51,6 +53,14 @@ class ModernHomeUi {
   bool setHighlightCover(const std::string& coverBmpPath);
   // True while the Highlights page shows a highlight.
   bool showsHighlight() const { return page == 1 && highlight.present; }
+  // The books whose highlights the Highlights page shows, and the number of highlights
+  // of each book (highlightList::Index). HighlightsActivity lists the same highlights.
+  const std::vector<RecentBook>& highlightSources() const { return highlightBooks; }
+  const highlightList::Index& highlightCounts() const { return highlightIndex; }
+  // Makes the Highlights page show the highlight at `entry` of that list; no change when
+  // the list has no such entry. Reads the SD card and measures text: call with the
+  // render lock held.
+  void showHighlightAt(size_t entry);
 
   // Only portrait screens of the design width use this home.
   static bool fits(const GfxRenderer& renderer);
@@ -81,8 +91,12 @@ class ModernHomeUi {
     bool present = false;
   };
 
-  // shuffle: pick a different highlight than the one shown, when there is one.
-  void loadHighlight(const std::vector<RecentBook>& books, bool shuffle = false);
+  // A random place in the list of highlights; SIZE_MAX when there is none.
+  // another: not the highlight shown, when there is another one.
+  size_t randomHighlight(bool another) const;
+  // Loads the highlight at `entry` of the list. When the list has no such entry, or the
+  // entry has no readable text, the page has no highlight.
+  void loadHighlight(size_t entry);
   void wrapHighlight(const std::string& text);
   int visibleQuoteLines() const;
 
@@ -110,7 +124,10 @@ class ModernHomeUi {
   std::string highlightText;  // unwrapped, kept to re-wrap after a font change
   std::vector<RecentBook> highlightBooks;
   std::vector<std::string> highlightPaths;
-  size_t highlightPick = SIZE_MAX;  // index of the shown highlight across highlightBooks
+  // Counted when highlightBooks is set, and kept: no screen over Home saves or deletes
+  // a clipping. One that does must count again.
+  highlightList::Index highlightIndex;
+  size_t highlightPick = SIZE_MAX;  // place of the shown highlight in the list
   int page = 0;
   int quoteScroll = 0;  // first visible line
   bool showMonth = false;
