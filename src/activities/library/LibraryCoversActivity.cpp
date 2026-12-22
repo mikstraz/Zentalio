@@ -258,7 +258,10 @@ void LibraryCoversActivity::loop() {
     const auto swipe = mappedInput.wasSwipe();
     int tapX = 0;
     int tapY = 0;
-    if (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Up) {
+    // Back is first: its swipe from the left edge is also a swipe to the right.
+    if (mappedInput.wasReleased(Button::Back)) {
+      next = Next::Home;
+    } else if (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Up) {
       goPage(1);
     } else if (swipe == MappedInputManager::SwipeDir::Right || swipe == MappedInputManager::SwipeDir::Down) {
       goPage(-1);
@@ -285,8 +288,6 @@ void LibraryCoversActivity::loop() {
         const int row = std::clamp((y - GRID_TOP + ROW_GAP / 2) / (ROW_HEIGHT + ROW_GAP), 0, ROWS - 1);
         openAt(page * PER_PAGE + row * COLUMNS + column);
       }
-    } else if (mappedInput.wasReleased(Button::Back)) {
-      next = Next::Home;
     } else if (mappedInput.wasReleased(Button::Left)) {
       goPage(-1);
     } else if (mappedInput.wasReleased(Button::Right)) {
