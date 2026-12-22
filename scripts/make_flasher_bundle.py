@@ -41,7 +41,7 @@ BUILDS = (
         "id": "read-aloud",
         "env": "metalio_eink4_plus_tts",
         "title": "With read aloud",
-        "description": "Two natural voices that read your book aloud, with no connection. "
+        "description": "Six voices that read your book aloud, with no connection. "
         "Later updates are installed from this page.",
         "recommended": True,
     },

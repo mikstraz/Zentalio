@@ -551,7 +551,6 @@ async function install({ allPorts = false } = {}) {
     } finally {
       clearInterval(showDownload);
     }
-    const totalBytes = parts.reduce((sum, part) => sum + part.data.length, 0);
 
     phase = "load";
     setStatus("Connecting to the reader…");
@@ -573,8 +572,28 @@ async function install({ allPorts = false } = {}) {
     // until the chip has answered.
     await connect(loader, port);
 
-    let writtenBefore = 0;
+    // A part the reader already holds is not written again. An update then
+    // takes as long as the changed part alone, and the voices stay in place.
+    phase = "compare";
+    setStatus("Looking at what is on the reader…");
+    const needed = [];
     for (const part of parts) {
+      const label = PART_LABELS[part.name] ?? part.name;
+      let same = false;
+      try {
+        const onReader = await loader.flashMd5sum(part.offset, part.data.length);
+        same = String(onReader).toLowerCase() === md5(part.data).toLowerCase();
+      } catch (error) {
+        // No answer to the comparison: write the part, which is always right.
+        log(`${label}: could not be compared (${error?.message ?? error})`);
+      }
+      log(`${label}: ${same ? "already on the reader" : "to write"}`);
+      if (!same) needed.push(part);
+    }
+    const totalBytes = needed.reduce((sum, part) => sum + part.data.length, 0);
+
+    let writtenBefore = 0;
+    for (const part of needed) {
       const label = PART_LABELS[part.name] ?? part.name;
       phase = "write";
       setStatus(`Writing ${label}…`);
@@ -607,7 +626,14 @@ async function install({ allPorts = false } = {}) {
 
     setProgress(1);
     setState("done");
-    setStatus("Done. The reader restarts by itself. If its screen stays still, press the power button.");
+    const restartNote = "The reader restarts by itself. If its screen stays still, press the power button.";
+    if (needed.length === 0) {
+      setStatus(`This version is already on the reader, so nothing was written. ${restartNote}`);
+    } else if (needed.length < parts.length) {
+      setStatus(`Done. Only what changed was written. ${restartNote}`);
+    } else {
+      setStatus(`Done. ${restartNote}`);
+    }
     log("Finished.");
   } catch (error) {
     log(`Stopped (${phase}): ${error?.name ?? "Error"}: ${error?.message ?? error}`);

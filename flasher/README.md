@@ -52,9 +52,13 @@ a browser.
    reader as connected, and follows it when it is unplugged or plugged in.
 2. esptool-js identifies the chip. Anything but an ESP32-S31 is refused before a
    single byte is written.
-3. Each part is written compressed, and the flash is then checked against the
-   part with MD5.
-4. The reader is reset.
+3. The page asks the chip for the MD5 of each part's range of flash and
+   compares it with the part. A part that is already there is not written, so
+   an update usually writes the application only and leaves the voice data. A
+   part that cannot be compared is written.
+4. Each remaining part is written compressed, and the flash is then checked
+   against the part with MD5.
+5. The reader is reset, also when nothing had to be written.
 
 esptool-js 0.7.1 does not yet do three things that esptool does for this chip, so
 `app.js` does them itself, with the register values of esptool's
@@ -70,6 +74,8 @@ esptool-js 0.7.1 does not yet do three things that esptool does for this chip, s
 It also keeps the serial speed at 115200, because 0.7.1 changes speed by
 reopening the port, which can reset the chip. USB Serial/JTAG ignores the speed.
 
-As of version 2.1.0 this flow has been checked against a simulated boot loader in
-a headless browser, not yet on a reader. The "Install by hand" note on the page
-gives the esptool command that does the same job.
+This flow is checked against a simulated boot loader in a headless browser.
+Version 2.1.2 was installed with it on a real reader once. The compare step of
+point 3 is newer than that install and has run against the simulated boot loader
+only. The "Install by
+hand" note on the page gives the esptool command that does the same job.
