@@ -56,7 +56,8 @@
       <div class="step-body">
         <h2>Install</h2>
         <p id="install-hint">Your books and settings stay on the SD card. Keep the cable still until the circle closes.</p>
-        <p class="quiet">This installer is new and has not yet been used on a real reader. If it stops, it is safe to try again, and
+        <p>Already on Zentalio? The same button <a href="#updating">updates it</a>: only what changed is written.</p>
+        <p class="quiet">This installer is new and has been used on a real reader once. If it stops, it is safe to try again, and
           <a href="#by-hand">installing by hand</a> does the same job.</p>
 
         <div class="stage" id="stage" data-state="idle">
@@ -95,8 +96,11 @@
   <p class="eyebrow" id="inside-title">Inside</p>
   <div class="gallery">
     <figure><img src="assets/home-today.png" alt="Home: the current book's cover and progress" width="342" height="608"><figcaption>Today</figcaption></figure>
-    <figure><img src="assets/library.png" alt="Library: six book covers to a page, with their titles" width="342" height="608"><figcaption>Library</figcaption></figure>
+    <figure><img src="assets/library.png" alt="Library: one large book cover in the middle, part of the previous and of the next cover at its sides, and the book's title, author and reading progress below" width="342" height="608"><figcaption>Library</figcaption></figure>
     <figure><img src="assets/home-highlights.png" alt="Highlights: a saved passage on a dark card" width="342" height="608"><figcaption>Highlights</figcaption></figure>
+    <figure><img src="assets/library-list.png" alt="Library as a list: five books, each with a small cover, its title and its author" width="342" height="608"><figcaption>Library list</figcaption></figure>
+    <figure><img src="assets/home-dark.png" alt="Dark Mode: the Today page in white on black" width="342" height="608"><figcaption>Dark Mode</figcaption></figure>
+    <figure><img src="assets/reading-large.png" alt="A book page with large text, at 26 points" width="342" height="608"><figcaption>Larger text</figcaption></figure>
     <figure><img src="assets/home-goals.png" alt="Goals: rings for the yearly book goal and reading time" width="342" height="608"><figcaption>Goals</figcaption></figure>
     <figure><img src="assets/home-week.png" alt="Reading time: a bar for each day of the week, the streak and the daily average" width="342" height="608"><figcaption>Reading time</figcaption></figure>
     <figure><img src="assets/home-meditate.png" alt="Meditate: a ring with one part for each minute, and the session lengths" width="342" height="608"><figcaption>Meditate</figcaption></figure>
@@ -105,9 +109,9 @@
     <figure><img src="assets/sleep.png" alt="Sleep screen: the book you are reading, your progress and the brush circle" width="342" height="608"><figcaption>Asleep</figcaption></figure>
   </div>
   <ul class="features">
-    <li><strong>Read aloud</strong> Two natural voices, on the device, with no connection.</li>
+    <li><strong>Read aloud</strong> Six voices, on the device, with no connection.</li>
     <li><strong>A calm home</strong> Your book, a saved passage, your goals and your reading time, one page each.</li>
-    <li><strong>Covers first</strong> The library opens on your books' covers. Swipe through them.</li>
+    <li><strong>Covers first</strong> The library opens on your books' covers, one large cover at a time. Swipe from book to book.</li>
     <li><strong>A quiet timer</strong> Meditate for five to thirty minutes. The build with read aloud adds a calm tone and bells.</li>
     <li><strong>A game of chess</strong> Play White against the computer, at three levels. The game waits for you on the SD card.</li>
     <li><strong>A resting page</strong> Asleep, the reader shows your book, how far you are and your streak.</li>
@@ -121,8 +125,8 @@
 
   <details>
     <summary>Before you install</summary>
-    <p>Zentalio is new. It has been tested in a desktop simulator only and has not yet run on a real reader, so
-      expect rough edges. Installing replaces the firmware on the reader; the books, highlights and settings on the
+    <p>Zentalio is new. It has been installed on a real reader, and its main screens and read aloud were used there,
+      but many features have been tested in a desktop simulator only, so some things may not work well yet. Installing replaces the firmware on the reader; the books, highlights and settings on the
       SD card are not touched. Charge the reader first, and do not unplug it while the circle is filling.</p>
     <p>When the circle closes, the reader restarts by itself. If its screen stays still, press the power button.</p>
   </details>
@@ -145,7 +149,7 @@ sudo udevadm control --reload</pre>
   <details>
     <summary>Which one should I choose?</summary>
     <p><strong>With read aloud</strong> keeps the voices in the reader's own memory. To make room it uses a single
-      firmware slot, so later updates are installed from this page, over USB.</p>
+      firmware slot, so later <a href="#updating">updates</a> are installed from this page, over USB.</p>
     <p><strong>Without read aloud</strong> keeps the standard layout. It can update itself over Wi-Fi from
       <em>Settings → System → Check for Updates</em>. The meditation timer has no sound in this build.</p>
   </details>
@@ -155,6 +159,18 @@ sudo udevadm control --reload</pre>
     <p>Zentalio is a fork of <a href="https://github.com/crosspoint-reader/crosspoint-reader">CrossPoint Reader</a>.
       To return to it, use the <a href="https://crosspointreader.com/install">CrossPoint installer</a>, which
       has a Metalio entry. Going back has not been tried from Zentalio yet.</p>
+  </details>
+
+  <details id="updating">
+    <summary>Updating</summary>
+    <p>Open this page, connect the reader, choose the same build that is on the reader and press the install
+      button, as for a first install. The installer first compares the reader with the new version and writes
+      only the parts that changed. For the build with read aloud that is usually the firmware alone, so the
+      update is shorter than a first install and the voices are not written again. The settings stored inside
+      the reader stay as they are. If you choose the other build, the installer writes all of it.</p>
+    <p>The build without read aloud can also update itself over Wi-Fi, from
+      <em>Settings → System → Check for Updates</em>.</p>
+    <p>Updating this way is new. It has been tested with a simulated reader only.</p>
   </details>
 
   <details id="by-hand">
