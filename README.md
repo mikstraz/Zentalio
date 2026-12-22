@@ -64,8 +64,9 @@ same layout with gray tones.
 
 The easiest way is the web installer: **<https://mikstraz.github.io/Zentalio/>**.
 Open it in Chrome or Edge on a computer, connect the reader with a USB-C data
-cable, choose a build and press **Connect and install**. The page has the
-details, and a way to install by hand.
+cable and press **Connect**. When the page says **Reader connected**, choose a
+build and press **Install**. The page has the details, and a way to install by
+hand.
 
 Before you start: turn the reader on (the cable alone does not wake it), close
 the USB Drive screen if it is open, and charge the battery. Your books and

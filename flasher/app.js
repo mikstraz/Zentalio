@@ -41,6 +41,10 @@ const LOG_LINES = 400;
 
 const $ = (id) => document.getElementById(id);
 const el = {
+  reader: $("reader"),
+  readerState: $("reader-state"),
+  connectButton: $("connect-button"),
+  changeButton: $("change-button"),
   choices: $("choices"),
   choicesLoading: $("choices-loading"),
   stage: $("stage"),
@@ -57,8 +61,15 @@ const el = {
   version: $("version"),
 };
 
+const NOT_CONNECTED = "Not connected. Click Connect, then choose the reader in the list that the browser opens.";
+const NOT_CHOSEN =
+  "No reader was chosen. If the list was empty, check that the reader is on, that the cable carries data, and that the USB Drive screen is closed.";
+
 let manifest = null;
 let busy = false;
+// The serial port of the reader, or null. A page sees a USB device only after
+// the user has chosen it once in the browser's list.
+let reader = null;
 let esptoolModule = null;
 const downloads = new Map(); // firmware file name -> Promise<Uint8Array>
 
@@ -165,6 +176,8 @@ function setState(state) {
   el.retryButton.hidden = state !== "error";
   if (state !== "error") el.allPortsButton.hidden = true;
   for (const input of el.choices.querySelectorAll("input")) input.disabled = state === "working";
+  el.connectButton.disabled = state === "working";
+  el.changeButton.disabled = state === "working";
 }
 
 function setStatus(text) {
@@ -332,6 +345,53 @@ async function loadParts(build, onProgress) {
   return parts;
 }
 
+// ---- Reader -----------------------------------------------------------------
+
+function isUsbSerialJtag(port) {
+  const info = port.getInfo?.() ?? {};
+  return info.usbVendorId === USB_SERIAL_JTAG.usbVendorId && info.usbProductId === USB_SERIAL_JTAG.usbProductId;
+}
+
+function showReader() {
+  const connected = reader !== null;
+  el.reader.dataset.state = connected ? "connected" : "none";
+  el.readerState.textContent = connected ? "Reader connected." : NOT_CONNECTED;
+  el.connectButton.hidden = connected;
+  el.changeButton.hidden = !connected;
+  el.installButton.textContent = connected ? "Install" : "Connect and install";
+}
+
+// Looks among the ports this page may use. `gone` is a port that has just been
+// unplugged: the browser's list may still hold it.
+async function findReader(gone = null) {
+  let ports = [];
+  try {
+    ports = (await navigator.serial.getPorts()).filter((port) => port !== gone);
+  } catch (error) {
+    log(`Ports not listed: ${error.message}`);
+  }
+  if (!ports.includes(reader)) reader = ports.find(isUsbSerialJtag) ?? null;
+  showReader();
+}
+
+// Opens the browser's list. False when nothing was chosen; the reader chosen
+// before then stays.
+async function chooseReader({ allPorts = false } = {}) {
+  try {
+    reader = await navigator.serial.requestPort(allPorts ? {} : { filters: [USB_SERIAL_JTAG] });
+  } catch (error) {
+    log(`No port: ${error.message}`);
+    return false;
+  }
+  showReader();
+  return true;
+}
+
+async function connectReader() {
+  if (busy) return;
+  if (!(await chooseReader()) && !reader) el.readerState.textContent = NOT_CHOSEN;
+}
+
 // ---- Install ----------------------------------------------------------------
 
 class InstallError extends Error {
@@ -341,9 +401,11 @@ class InstallError extends Error {
   }
 }
 
-function isUsbSerialJtag(port) {
-  const info = port.getInfo?.() ?? {};
-  return info.usbVendorId === USB_SERIAL_JTAG.usbVendorId && info.usbProductId === USB_SERIAL_JTAG.usbProductId;
+function isWrongChip(error) {
+  return (
+    (error instanceof InstallError && error.kind === "wrong-chip") ||
+    /Unexpected chip/i.test(String(error?.message ?? error))
+  );
 }
 
 function requireChip(loader) {
@@ -414,7 +476,7 @@ function explain(error, phase, lost) {
   if (kind === "download") {
     return "The firmware could not be downloaded completely. Nothing was written to the reader. Check your connection and try again.";
   }
-  if (kind === "wrong-chip" || /Unexpected chip/i.test(message)) {
+  if (isWrongChip(error)) {
     const found = kind === "wrong-chip" ? ` (it answered as ${message})` : "";
     return `This device is not a Metalio E-Ink 4 Plus${found}. Nothing was written to it.`;
   }
@@ -445,7 +507,7 @@ async function install({ allPorts = false } = {}) {
   const build = selectedBuild();
   setState("working");
   setProgress(0);
-  setStatus("Choose your reader in the list that opens.");
+  setStatus("");
   log(`\nInstalling ${build.title}, version ${build.version}.`);
 
   // Start the download while the list is open; a cancelled list keeps it.
@@ -455,19 +517,18 @@ async function install({ allPorts = false } = {}) {
   });
   partsPromise.catch(() => {});
 
-  let port;
-  try {
-    port = await navigator.serial.requestPort(allPorts ? {} : { filters: [USB_SERIAL_JTAG] });
-  } catch (error) {
-    log(`No port: ${error.message}`);
-    busy = false;
-    setState("error");
-    el.allPortsButton.hidden = allPorts;
-    setStatus(
-      "No reader was chosen. If the list was empty, check that the reader is on, that the cable carries data, and that the USB Drive screen is closed.",
-    );
-    return;
+  // A reader connected before is used as it is.
+  if (allPorts || !reader) {
+    setStatus("Choose your reader in the list that opens.");
+    if (!(await chooseReader({ allPorts }))) {
+      busy = false;
+      setState("error");
+      el.allPortsButton.hidden = allPorts;
+      setStatus(NOT_CHOSEN);
+      return;
+    }
   }
+  const port = reader;
 
   let phase = "download";
   let lost = false;
@@ -554,6 +615,11 @@ async function install({ allPorts = false } = {}) {
     lost ||= transport !== null && phase !== "open" && !port.readable;
     setState("error");
     setStatus(explain(error, phase, lost));
+    if (isWrongChip(error)) {
+      // Another device was chosen: the next try asks again.
+      reader = null;
+      showReader();
+    }
   } finally {
     port.removeEventListener("disconnect", onDisconnect);
     if (transport) {
@@ -600,6 +666,8 @@ function openLinkedNote() {
   if (target instanceof HTMLDetailsElement) target.open = true;
 }
 
+el.connectButton.addEventListener("click", connectReader);
+el.changeButton.addEventListener("click", connectReader);
 el.installButton.addEventListener("click", () => install());
 el.retryButton.addEventListener("click", () => install());
 el.allPortsButton.addEventListener("click", () => install({ allPorts: true }));
@@ -616,7 +684,13 @@ window.addEventListener("hashchange", openLinkedNote);
 openLinkedNote();
 
 showLoadedFigures();
-if (!("serial" in navigator)) {
+if ("serial" in navigator) {
+  el.reader.hidden = false;
+  // These fire for a reader that this page may use, when it is plugged in or out.
+  navigator.serial.addEventListener("connect", () => findReader());
+  navigator.serial.addEventListener("disconnect", (event) => findReader(event.target));
+  findReader();
+} else {
   el.unsupported.hidden = false;
   el.stage.hidden = true;
 }
