@@ -3,6 +3,8 @@
 #include <array>
 #include <utility>
 
+#include "tts/ReadAloud.h"
+
 void forEachBaseSetting(SettingVisitor visit, void* context) {
   // Load and save walk this list, so every condition here must be fixed before
   // settings load. Runtime probes belong in isHiddenOnDevice().
@@ -29,6 +31,19 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
     values[CrossPointSettings::STATUS_BAR_CLOCK_LEFT] = StrId::STR_DIR_LEFT;
     return values;
   }();
+
+#if CROSSPOINT_TTS
+  static constexpr auto READ_ALOUD_VOICE_VALUES = [] {
+    std::array<StrId, static_cast<size_t>(tts::Voice::Count)> values{};
+    values[static_cast<size_t>(tts::Voice::Cassidy)] = StrId::STR_VOICE_CASSIDY;
+    values[static_cast<size_t>(tts::Voice::Mark)] = StrId::STR_VOICE_MARK;
+    values[static_cast<size_t>(tts::Voice::Hope)] = StrId::STR_VOICE_HOPE;
+    values[static_cast<size_t>(tts::Voice::Sophia)] = StrId::STR_VOICE_SOPHIA;
+    values[static_cast<size_t>(tts::Voice::James)] = StrId::STR_VOICE_JAMES;
+    values[static_cast<size_t>(tts::Voice::Jasper)] = StrId::STR_VOICE_JASPER;
+    return values;
+  }();
+#endif
 
   const auto emit = [visit, context](auto&& info) { visit(context, info); };
   // --- Display ---
@@ -149,12 +164,15 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Toggle(StrId::STR_SAVE_VOCABULARY_LOOKUPS, &CrossPointSettings::vocabularyHistoryEnabled,
                            "vocabularyHistoryEnabled", StrId::STR_CAT_READER));
 #if CROSSPOINT_TTS
-  emit(SettingInfo::Enum(StrId::STR_READ_ALOUD_VOICE, &CrossPointSettings::readAloudVoice,
-                         {StrId::STR_VOICE_CASSIDY, StrId::STR_VOICE_MARK}, "readAloudVoice", StrId::STR_CAT_READER));
+  emit(SettingInfo::StaticEnum(StrId::STR_READ_ALOUD_VOICE, &CrossPointSettings::readAloudVoice,
+                               READ_ALOUD_VOICE_VALUES, "readAloudVoice", StrId::STR_CAT_READER));
   emit(SettingInfo::Value(StrId::STR_READ_ALOUD_VOLUME, &CrossPointSettings::readAloudVolume,
                           {CrossPointSettings::READ_ALOUD_VOLUME_MIN, CrossPointSettings::READ_ALOUD_VOLUME_MAX,
                            CrossPointSettings::READ_ALOUD_VOLUME_STEP},
                           "readAloudVolume", StrId::STR_CAT_READER));
+  emit(SettingInfo::Enum(StrId::STR_READ_ALOUD_SPEED, &CrossPointSettings::readAloudSpeed,
+                         {StrId::STR_SPEED_SLOW, StrId::STR_NORMAL, StrId::STR_SPEED_FAST, StrId::STR_SPEED_FASTER},
+                         "readAloudSpeed", StrId::STR_CAT_READER));
 #endif
   // --- Controls ---
 #if FREEINK_CAP_HAPTIC
@@ -236,6 +254,10 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                            "libraryUseMetadata", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_LIBRARY_RECENT_OPENED_ONLY, &CrossPointSettings::libraryRecentOpenedOnly,
                            "libraryRecentOpenedOnly", StrId::STR_CAT_SYSTEM));
+#if CROSSPOINT_MODERN_THEME
+  emit(SettingInfo::Toggle(StrId::STR_LIBRARY_LIST_VIEW, &CrossPointSettings::libraryListView, "libraryListView",
+                           StrId::STR_CAT_SYSTEM));
+#endif
   emit(SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
                            "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,

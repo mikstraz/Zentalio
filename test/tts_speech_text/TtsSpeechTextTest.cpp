@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,139 @@ TEST(SpeechTextBuilder, JoinStateCarriesAcrossTake) {
   builder.addWord("derful", 9, 15, false, false);  // next page
   builder.addWord("day", 16, 19, false, false);
   EXPECT_EQ(builder.take(), "derful day");
+}
+
+TEST(SpeechTextBuilder, PlacesEachWordInAllTheTextBuilt) {
+  SpeechTextBuilder builder;
+  std::string all;
+  EXPECT_EQ(builder.addWord("Hello", 0, 5, false, false), 0u);
+  EXPECT_EQ(builder.addWord("won-", 6, 9, false, true), 6u);
+  EXPECT_EQ(builder.addWord("\xC2\xA0", 9, 10, false, false), SpeechTextBuilder::NO_TEXT);
+  all += builder.take();
+  EXPECT_EQ(builder.length(), 9u);
+  // Next page: the broken word goes on with no separator, a paragraph adds one byte.
+  EXPECT_EQ(builder.addWord("derful", 9, 15, false, false), 9u);
+  EXPECT_EQ(builder.addWord("Day.", 20, 24, true, false), 16u);
+  all += builder.take();
+  EXPECT_EQ(all, "Hello wonderful\nDay.");
+  EXPECT_EQ(all.substr(16, 4), "Day.");
+  EXPECT_EQ(builder.length(), all.size());
+}
+
+TEST(SpeechTextBuilder, PlacerGivesTheSamePlacesAndKeepsNoText) {
+  SpeechTextBuilder builder;
+  builder.addWord("One", 0, 3, false, false);
+  builder.addWord("hy-", 4, 6, false, true);
+  builder.take();
+  SpeechTextBuilder placer = builder.placer();
+  const uint32_t a = builder.addWord("phen", 6, 10, false, false);
+  const uint32_t b = builder.addWord("two", 11, 14, false, false);
+  EXPECT_EQ(placer.addWord("phen", 6, 10, false, false), a);
+  EXPECT_EQ(placer.addWord("two", 11, 14, false, false), b);
+  EXPECT_EQ(placer.length(), builder.length());
+  EXPECT_TRUE(placer.take().empty());
+  EXPECT_EQ(builder.take(), "phen two");
+}
+
+TEST(SpeechTextBuilder, NewSectionJoinsNothingAndKeepsCounting) {
+  SpeechTextBuilder builder;
+  builder.addWord("End.", 10, 14, false, false);
+  EXPECT_EQ(builder.take(), "End.");
+  builder.startSection();
+  EXPECT_EQ(builder.addWord("Next", 0, 4, true, false), 4u);
+  EXPECT_EQ(builder.take(), "Next");
+  EXPECT_EQ(builder.length(), 8u);
+}
+
+namespace {
+// A paragraph that starts with a drop cap: the letter, then the words.
+std::string withInitial(const char* letter, std::initializer_list<const char*> words) {
+  SpeechTextBuilder builder;
+  builder.addInitial(letter);
+  uint32_t at = 100;
+  bool first = true;
+  for (const char* word : words) {
+    const auto length = static_cast<uint32_t>(std::string_view(word).size());
+    builder.addWord(word, at, at + length, first, false);
+    at += length + 1;
+    first = false;
+  }
+  return builder.take();
+}
+}  // namespace
+
+TEST(SpeechTextBuilder, InitialLetterJoinsTheRestOfItsWord) {
+  EXPECT_EQ(withInitial("F", {"or", "thousands"}), "For thousands");
+  EXPECT_EQ(withInitial("I", {"t", "was"}), "It was");
+  EXPECT_EQ(withInitial("A", {"fter", "that"}), "After that");
+  EXPECT_EQ(withInitial("A", {"unt", "Polly"}), "Aunt Polly");
+  EXPECT_EQ(withInitial("I", {"nto", "the"}), "Into the");
+  EXPECT_EQ(withInitial("I", {"\xE2\x80\x99m", "here"}), "I\xE2\x80\x99m here");
+  EXPECT_EQ(withInitial("\xE2\x80\x9CI", {"s", "it?"}), "\xE2\x80\x9CIs it?");
+  EXPECT_EQ(withInitial("A", {"LL", "THE"}), "ALL THE");
+  // Rests that look like words of their own.
+  EXPECT_EQ(withInitial("A", {"re", "you"}), "Are you");
+  EXPECT_EQ(withInitial("A", {"RE", "YOU"}), "ARE YOU");
+  EXPECT_EQ(withInitial("A", {"ny", "man"}), "Any man");
+  EXPECT_EQ(withInitial("A", {"nother", "day"}), "Another day");
+  EXPECT_EQ(withInitial("A", {"lice", "was"}), "Alice was");
+  EXPECT_EQ(withInitial("I", {"ce", "covered"}), "Ice covered");
+  EXPECT_EQ(withInitial("I", {"magine,", "then"}), "Imagine, then");
+}
+
+TEST(SpeechTextBuilder, InitialLetterThatIsAWordStaysApart) {
+  EXPECT_EQ(withInitial("I", {"was", "there"}), "I was there");
+  EXPECT_EQ(withInitial("I", {"am"}), "I am");
+  EXPECT_EQ(withInitial("A", {"man", "came"}), "A man came");
+  EXPECT_EQ(withInitial("A", {"young", "man"}), "A young man");
+  EXPECT_EQ(withInitial("A", {"Christmas", "Carol"}), "A Christmas Carol");
+}
+
+TEST(SpeechTextBuilder, InitialLetterStartsAParagraphAndIsCounted) {
+  SpeechTextBuilder builder;
+  builder.addWord("End.", 10, 14, false, false);
+  SpeechTextBuilder placer = builder.placer();
+  builder.addInitial("T");
+  const uint32_t at = builder.addWord("he", 20, 22, true, false);
+  EXPECT_EQ(builder.take(), "End.\nThe");
+  EXPECT_EQ(at, 6u);
+  placer.addInitial("T");
+  EXPECT_EQ(placer.addWord("he", 20, 22, true, false), 6u);
+  EXPECT_EQ(placer.length(), builder.length());
+}
+
+TEST(SpeechChunker, ReportsWhereEachPieceSitsInTheAppendedText) {
+  SpeechChunker chunker(160);
+  const std::string first = "  One. Two";
+  const std::string second = " three!\n\nFour";
+  const std::string all = first + second;
+  std::string piece;
+  chunker.append(first);
+  ASSERT_TRUE(chunker.next(piece, false));
+  EXPECT_EQ(all.substr(chunker.pieceStart(), chunker.pieceEnd() - chunker.pieceStart()), "One.");
+  EXPECT_FALSE(chunker.next(piece, false));  // "Two" waits for more text
+  chunker.append(second);
+  ASSERT_TRUE(chunker.next(piece, false));
+  EXPECT_EQ(piece, "Two three!");
+  EXPECT_EQ(all.substr(chunker.pieceStart(), chunker.pieceEnd() - chunker.pieceStart()), piece);
+  ASSERT_TRUE(chunker.next(piece, true));
+  EXPECT_EQ(piece, "Four");
+  EXPECT_EQ(all.substr(chunker.pieceStart(), chunker.pieceEnd() - chunker.pieceStart()), piece);
+  EXPECT_EQ(chunker.pieceEnd(), all.size());
+}
+
+TEST(SpeechChunker, PiecePlacesHoldWhenALongSentenceIsCut) {
+  SpeechChunker chunker(24);
+  const std::string all = "alpha beta gamma, delta epsilon zeta eta theta.";
+  chunker.append(all);
+  std::string piece;
+  std::string joined;
+  while (chunker.next(piece, true)) {
+    EXPECT_EQ(all.substr(chunker.pieceStart(), chunker.pieceEnd() - chunker.pieceStart()), piece);
+    joined += piece;
+  }
+  EXPECT_EQ(chunker.pieceEnd(), all.size());
+  EXPECT_FALSE(joined.empty());
 }
 
 TEST(SpeechChunker, SplitsSentencesIncludingOneEndingTheText) {

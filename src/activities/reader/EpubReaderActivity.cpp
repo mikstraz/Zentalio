@@ -2159,6 +2159,15 @@ void EpubReaderActivity::renderBook() {
     GUI.drawPopup(renderer, I18N.get(clippingMessage));
   }
 
+#if CROSSPOINT_TTS
+  if (readAloudActive && readAloudPaused) {
+    drawReadAloudPausedPanel();
+  } else if ((readAloudActive && !readAloudHeard) || tts::readAloud.startOnOpenRequested()) {
+    // The voice takes some seconds to load and to prepare its first sentence.
+    GUI.drawPopup(renderer, tr(STR_READ_ALOUD_PREPARING));
+  }
+#endif
+
   pageBufferStale = false;  // the page is back in the framebuffer
 
   // Toolbar menu: overlay the toolbar / panel on top of the freshly rendered page.
@@ -2281,7 +2290,13 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   const bool manualRefreshPending = forcedRefreshPending;
   forcedRefreshPending = false;
   const bool cleanImageBasePending = manualRefreshPending || pagesUntilFullRefresh <= 1;
+#if CROSSPOINT_TTS
+  // Read aloud repaints the page for each sentence: plain B/W text keeps that
+  // to one short pass, which leaves the processor to the voice.
+  const bool needsTextGrayscale = SETTINGS.textAntiAliasing && !readAloudActive;
+#else
   const bool needsTextGrayscale = SETTINGS.textAntiAliasing;
+#endif
   const bool needsAnyGrayscale = needsTextGrayscale || pageHasImages;
   const bool absoluteImageGrayscale =
       pageHasImages && !gpio.deviceIsX3() &&
@@ -2321,6 +2336,13 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   [[maybe_unused]] const bool drewClippingHighlights =
       drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
   page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop);
+#if CROSSPOINT_TTS
+  // A page with gray planes is not repainted per sentence, so it gets no underline.
+  const bool readAloudMarkOnly = readAloudMarkMoved && !pageShownWithGrays;
+  readAloudMarkMoved = false;
+  if (readAloudMarkOnly) samePageRepaint = true;
+  if (!pageShownWithGrays) drawReadAloudMarks(*page, fontId, orientedMarginTop, orientedMarginLeft);
+#endif
   renderStatusBar();
   const auto tBwRender = millis();
 
@@ -2356,6 +2378,11 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
       renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
       pagesUntilFullRefresh--;
     }
+#if CROSSPOINT_TTS
+  } else if (readAloudMarkOnly) {
+    // The same page with the underline moved: not a page toward the next full refresh.
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+#endif
   } else {
     ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
   }
@@ -2773,23 +2800,31 @@ std::string EpubReaderActivity::textRowValue(int row) const {
 
 // Live apply: persist, re-paginate, and let renderBook() redraw the page with
 // the open panel back on top -- the book itself is the preview.
-void EpubReaderActivity::applyTextSettingLive() {
-  applyReaderTextSettings();
+void EpubReaderActivity::applyTextSettingLive(const bool newFontFamily) {
+  applyReaderTextSettings(newFontFamily);
   discardOverlayPage();  // the stored page is laid out with the old settings
   requestUpdate();
 }
 
-// One step through the point sizes the active family ships, clamped at both ends.
+// One step through the sizes offered for the reader font, clamped at both ends.
 void EpubReaderActivity::stepFontSize(const int direction) {
-  const auto sizes = readerFontPointSizes(&sdFontSystem.registry(), SETTINGS.sdFontFamilyName);
+  const auto& registry = sdFontSystem.registry();
+  const auto sizes = readerFontSizeChoices(&registry, SETTINGS.sdFontFamilyName);
   if (sizes.empty()) return;
-  const uint8_t cur = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
-  const int idx = static_cast<int>(std::find(sizes.begin(), sizes.end(), cur) - sizes.begin());
+  const int idx = static_cast<int>(
+      currentReaderFontSizeChoice(sizes, &registry, SETTINGS.sdFontFamilyName, SETTINGS.fontPointSize));
   const int next = std::clamp(idx + direction, 0, static_cast<int>(sizes.size()) - 1);
   if (next == idx && sizes[next] == SETTINGS.fontPointSize) return;
-  SETTINGS.fontPointSize = sizes[next];
+  const bool newFontFamily = chooseReaderFontSize(sizes[next]);
   haptic_feedback::touchAction();
-  applyTextSettingLive();
+  applyTextSettingLive(newFontFamily);
+}
+
+// Stores a size from readerFontSizeChoices(); true when it made a card family
+// the reader font. Locked: the render task reads the family name.
+bool EpubReaderActivity::chooseReaderFontSize(const uint8_t pointSize) {
+  RenderLock lock;
+  return SETTINGS.setReaderFontPointSize(&sdFontSystem.registry(), pointSize);
 }
 
 // Settings-style option pickers for the Text panel's enum rows. Every
@@ -2797,18 +2832,18 @@ void EpubReaderActivity::stepFontSize(const int direction) {
 void EpubReaderActivity::showTextRowPopup(const int row) {
   switch (row) {
     case 1: {
-      // The point sizes the active family actually ships.
-      const auto sizes = readerFontPointSizes(&sdFontSystem.registry(), SETTINGS.sdFontFamilyName);
+      // The active family's sizes, and above a built-in family's the larger ones of a card family.
+      const auto& registry = sdFontSystem.registry();
+      const auto sizes = readerFontSizeChoices(&registry, SETTINGS.sdFontFamilyName);
       if (sizes.empty()) return;
       std::vector<std::string> labels;
       labels.reserve(sizes.size());
       for (const uint8_t size : sizes) labels.push_back(std::to_string(size) + " pt");
-      const uint8_t cur = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
-      const int curIdx = static_cast<int>(std::find(sizes.begin(), sizes.end(), cur) - sizes.begin());
+      const int curIdx = static_cast<int>(
+          currentReaderFontSizeChoice(sizes, &registry, SETTINGS.sdFontFamilyName, SETTINGS.fontPointSize));
       overlayPopup.show(StrId::STR_FONT_SIZE, labels, curIdx, [this, sizes](int idx) {
         if (idx < 0 || idx >= static_cast<int>(sizes.size())) return;
-        SETTINGS.fontPointSize = sizes[idx];
-        applyTextSettingLive();
+        applyTextSettingLive(chooseReaderFontSize(sizes[idx]));
       });
       break;
     }
@@ -2996,6 +3031,9 @@ void EpubReaderActivity::renderOverlay() {
   // convention as the panel lists), it only shows once a button has moved it.
   // Panels override below: there the pill marks the open panel on every board.
   model.activeTool = (overlay == Overlay::Toolbar && !panelCursorShown) ? -1 : focusedTool;
+#if CROSSPOINT_TTS
+  model.readAloudTool = true;
+#endif
   // Strings the model points at live here until render() returns.
   std::string chapterTitle, pageInfo;
 
@@ -3107,6 +3145,24 @@ void EpubReaderActivity::handleOverlayInput() {
   const auto toolOverlay = [](int tool) {
     return tool == 0 ? Overlay::Contents : (tool == 1 ? Overlay::Text : Overlay::More);
   };
+#if CROSSPOINT_TTS
+  constexpr int toolCount = ReaderToolbarUi::READ_ALOUD_TOOL + 1;
+#else
+  constexpr int toolCount = 3;
+#endif
+  // Opens the tool's panel. The Read Aloud tile has none: it starts reading
+  // from the page under the chrome.
+  const auto activateTool = [&](const int tool) {
+#if CROSSPOINT_TTS
+    if (tool == ReaderToolbarUi::READ_ALOUD_TOOL) {
+      closeOverlayToPage();
+      startReadAloud();
+      return;
+    }
+#endif
+    focusedTool = tool;
+    openOverlay(toolOverlay(tool));
+  };
 
   // Touch first: FreeInkUI routes the frame against the tap targets the last
   // render registered and hands back the action it mapped to.
@@ -3119,8 +3175,7 @@ void EpubReaderActivity::handleOverlayInput() {
         closeOverlayToPage();
         return;
       case ReaderToolbarUi::Event::Tool:
-        focusedTool = routed.value;
-        openOverlay(toolOverlay(focusedTool));
+        activateTool(routed.value);
         return;
       case ReaderToolbarUi::Event::PrevChapter:
         gotoSpine(currentSpineIndex - 1);
@@ -3143,19 +3198,19 @@ void EpubReaderActivity::handleOverlayInput() {
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
-      focusedTool = (focusedTool + 2) % 3;
+      focusedTool = (focusedTool + toolCount - 1) % toolCount;
       panelCursorShown = true;
       fastRedraw();
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
-      focusedTool = (focusedTool + 1) % 3;
+      focusedTool = (focusedTool + 1) % toolCount;
       panelCursorShown = true;
       fastRedraw();
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      openOverlay(toolOverlay(focusedTool));
+      activateTool(focusedTool);
       return;
     }
     const bool prev = mappedInput.wasReleased(MappedInputManager::Button::Up);
@@ -3264,6 +3319,12 @@ void EpubReaderActivity::handleOverlayInput() {
       return;
     case ReaderToolbarUi::Event::Tool: {
       // Sheet-bottom tool switcher: hop straight to another panel.
+#if CROSSPOINT_TTS
+      if (routed.value == ReaderToolbarUi::READ_ALOUD_TOOL) {
+        activateTool(routed.value);
+        return;
+      }
+#endif
       const Overlay target = toolOverlay(routed.value);
       if (target != overlay) {
         focusedTool = routed.value;
@@ -3355,7 +3416,7 @@ void EpubReaderActivity::paintOverlayPopup() {
   pushOverlayRefresh();
 }
 
-void EpubReaderActivity::applyReaderTextSettings() {
+void EpubReaderActivity::applyReaderTextSettings(const bool newFontFamily) {
   {
     RenderLock lock;
     if (section) {
@@ -3366,6 +3427,10 @@ void EpubReaderActivity::applyReaderTextSettings() {
     }
     // Release the old parser and page table before settings serialization needs heap.
     section.reset();  // force re-pagination with the new settings
+    // A card family that a size choice brought in is loaded here for the first
+    // time. Load it before it is saved, so that a font file the loader cannot
+    // survive is not in the settings at the next start.
+    if (newFontFamily) sdFontSystem.ensureLoaded(renderer);
   }
   SETTINGS.saveToFile();
   // (Re)load or unload the selected SD-card font for the current family/size.
@@ -3457,7 +3522,7 @@ void EpubReaderActivity::activateMoreRow(int row) {
       }
       return;
     case MA::NIGHT_MODE:
-      SETTINGS.screenInverted = SETTINGS.screenInverted == 0 ? 1 : 0;
+      SETTINGS.setNightMode(SETTINGS.screenInverted == 0);
       SETTINGS.saveToFile();
       discardOverlayPage();
       requestUpdate();
@@ -3777,51 +3842,92 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
 
 #if CROSSPOINT_TTS
 namespace {
-void appendPageSpeech(const Page& page, tts::SpeechTextBuilder& out) {
+// Adds the page's words to `text` in reading order and calls
+// onWord(line, wordIndex, place) for each, with addWord()'s answer.
+template <typename OnWord>
+void placePageWords(const Page& page, tts::SpeechTextBuilder& text, OnWord&& onWord) {
   for (const auto& element : page.elements) {
+    if (element->getTag() == TAG_PageDropCap) {
+      // The letter is cut out of its word; without it "For" is read as "or".
+      text.addInitial(static_cast<const PageDropCap&>(*element).getText());
+      continue;
+    }
     if (element->getTag() != TAG_PageLine) continue;
-    const TextBlock* block = static_cast<const PageLine&>(*element).getBlock();
+    const auto& line = static_cast<const PageLine&>(*element);
+    const TextBlock* block = line.getBlock();
     if (!block || !block->valid()) continue;
     for (uint16_t i = 0; i < block->wordCount(); ++i) {
       const auto range = block->wordSourceRange(i);
-      out.addWord(std::string_view(block->wordText(i), block->wordTextLen(i)), range.start, range.end,
-                  block->wordStartsParagraph(i), block->wordHasDiscretionaryHyphen(i));
+      const uint32_t place =
+          text.addWord(std::string_view(block->wordText(i), block->wordTextLen(i)), range.start, range.end,
+                       block->wordStartsParagraph(i), block->wordHasDiscretionaryHyphen(i));
+      onWord(line, i, place);
     }
   }
+}
+
+// The paused panel: a title over two buttons, centered on the page.
+struct ReadAloudPanel {
+  Rect frame;
+  Rect continueButton;
+  Rect stopButton;
+};
+
+ReadAloudPanel readAloudPanel(const GfxRenderer& renderer) {
+  constexpr int MARGIN = 16;
+  constexpr int GAP = 12;
+  constexpr int BUTTON_HEIGHT = 44;
+  const int titleHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  const int width = std::min(renderer.getScreenWidth() - 2 * MARGIN, 340);
+  const int height = MARGIN + titleHeight + GAP + BUTTON_HEIGHT + MARGIN;
+  const int x = (renderer.getScreenWidth() - width) / 2;
+  const int y = (renderer.getScreenHeight() - height) / 2;
+  const int buttonWidth = (width - 2 * MARGIN - GAP) / 2;
+  const int buttonY = y + MARGIN + titleHeight + GAP;
+  return {Rect{x, y, width, height}, Rect{x + MARGIN, buttonY, buttonWidth, BUTTON_HEIGHT},
+          Rect{x + MARGIN + buttonWidth + GAP, buttonY, buttonWidth, BUTTON_HEIGHT}};
+}
+
+bool inRect(const Rect& rect, const int x, const int y) {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
 }
 }  // namespace
 
 void EpubReaderActivity::startReadAloud() {
   if (!epub || !section) return;
   automaticPageTurnActive = false;
-  const auto voice = SETTINGS.readAloudVoice == 1 ? tts::Voice::Mark : tts::Voice::Cassidy;
-  if (!tts::readAloud.start(voice, SETTINGS.readAloudVolume)) {
+  const auto voice = SETTINGS.readAloudVoice < static_cast<uint8_t>(tts::Voice::Count)
+                         ? static_cast<tts::Voice>(SETTINGS.readAloudVoice)
+                         : tts::Voice::Cassidy;
+  const auto speed = static_cast<tts::Speed>(std::min<uint8_t>(SETTINGS.readAloudSpeed, 3));
+  if (!tts::readAloud.start(voice, SETTINGS.readAloudVolume, speed)) {
     clippingMessage = StrId::STR_READ_ALOUD_FAILED;
     showClippingMessage = true;
     clippingMessageTime = millis();
+    requestUpdate();
     return;
   }
-  readAloudActive = true;
+  readAloudPaused = false;
+  readAloudHeard = false;
   readAloudText = tts::SpeechTextBuilder();
+  readAloudPageCount = 0;
+  readAloudMarkStart = readAloudMarkEnd = 0;
+  readAloudMarkMoved = false;
   readAloudSpine = readAloudShownSpine = currentSpineIndex;
   readAloudNextPage = readAloudShownPage = section->currentPage;
+  readAloudActive = true;  // last: a paint in progress reads the rest only when this is set
+  requestUpdate();         // the "preparing" notice
 }
 
 void EpubReaderActivity::stopReadAloud() {
   readAloudActive = false;
+  readAloudPaused = false;
+  readAloudMarkMoved = false;
   tts::readAloud.stop();
 }
 
 // Returns true when it handled this loop pass.
 bool EpubReaderActivity::updateReadAloud() {
-  const bool touchStops = ReaderUtils::isTouchMenuGesture(renderer, mappedInput);
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
-      mappedInput.wasReleased(MappedInputManager::Button::Back) || touchStops) {
-    stopReadAloud();
-    if (touchStops) haptic_feedback::touchAction();
-    requestUpdate();
-    return true;
-  }
   if (tts::readAloud.hasFailed()) {
     stopReadAloud();
     clippingMessage = StrId::STR_READ_ALOUD_FAILED;
@@ -3830,23 +3936,93 @@ bool EpubReaderActivity::updateReadAloud() {
     requestUpdate();
     return true;
   }
+  if (readAloudPaused) return updateReadAloudPaused();
+
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    stopReadAloud();
+    requestUpdate();
+    return true;
+  }
+  const bool touchPauses = ReaderUtils::isTouchMenuGesture(renderer, mappedInput);
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || touchPauses) {
+    readAloudPaused = true;
+    tts::readAloud.setPaused(true);
+    if (touchPauses) haptic_feedback::touchAction();
+    requestUpdate();
+    return true;
+  }
   if (currentSpineIndex >= epub->getSpineItemsCount()) {
     stopReadAloud();  // end of the book
     return false;
   }
   if (currentSpineIndex != readAloudShownSpine || (section && section->currentPage != readAloudShownPage)) {
-    stopReadAloud();  // the reader turned or jumped
+    // The reader turned or jumped. That page may have been painted as a
+    // read-aloud page (plain B/W, perhaps under the notice): paint it again.
+    stopReadAloud();
+    requestUpdate();
     return false;
   }
   if (!section || RenderLock::peek()) return false;  // chapter still loading, or a paint in progress
 
   queueReadAloudPages();
-  if (!tts::readAloud.takeFinishedPage()) return false;
-  const bool succeeded = pageTurn(true);
-  notePageTurn(true, succeeded);
-  readAloudShownSpine = currentSpineIndex;
-  readAloudShownPage = section ? section->currentPage : 0;
-  requestUpdate();
+  if (tts::readAloud.takeFinishedPage()) {
+    {
+      RenderLock lock;
+      if (readAloudPageCount != 0) {
+        for (size_t i = 1; i < readAloudPageCount; ++i) readAloudPages[i - 1] = readAloudPages[i];
+        --readAloudPageCount;
+      }
+      readAloudMarkMoved = false;  // the next paint is another page
+    }
+    const bool succeeded = pageTurn(true);
+    notePageTurn(true, succeeded);
+    readAloudShownSpine = currentSpineIndex;
+    readAloudShownPage = section ? section->currentPage : 0;
+    requestUpdate();
+    return true;
+  }
+
+  // The underline follows the voice. Between two sentences it stays where it is.
+  if (!tts::readAloud.hasSpoken()) return false;
+  uint32_t start = readAloudMarkStart;
+  uint32_t end = readAloudMarkEnd;
+  tts::readAloud.spokenText(start, end);
+  const bool firstSound = !readAloudHeard;
+  if (!firstSound && start == readAloudMarkStart && end == readAloudMarkEnd) return false;
+  // A page with gray planes shows no underline (see renderContents), so only
+  // the first sound repaints it: that takes the notice away.
+  const bool repaint = firstSound || !pageShownWithGrays;
+  {
+    RenderLock lock;
+    readAloudMarkMoved = repaint && !firstSound;
+    readAloudHeard = true;
+    readAloudMarkStart = start;
+    readAloudMarkEnd = end;
+  }
+  if (repaint) requestUpdate();
+  return false;
+}
+
+// The paused panel owns the input: Continue, Stop, or nothing.
+bool EpubReaderActivity::updateReadAloudPaused() {
+  bool resume = mappedInput.wasReleased(MappedInputManager::Button::Confirm);
+  bool stop = mappedInput.wasReleased(MappedInputManager::Button::Back);
+  int x = 0;
+  int y = 0;
+  if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(x, y)) {
+    const ReadAloudPanel panel = readAloudPanel(renderer);
+    stop = stop || inRect(panel.stopButton, x, y);
+    resume = resume || inRect(panel.continueButton, x, y);
+    if (stop || resume) haptic_feedback::touchAction();
+  }
+  if (stop) {
+    stopReadAloud();
+    requestUpdate();
+  } else if (resume) {
+    readAloudPaused = false;
+    tts::readAloud.setPaused(false);
+    requestUpdate();
+  }
   return true;
 }
 
@@ -3855,23 +4031,99 @@ bool EpubReaderActivity::updateReadAloud() {
 void EpubReaderActivity::queueReadAloudPages() {
   if (readAloudSpine != currentSpineIndex) {
     if (tts::readAloud.pagesPending() != 0) return;
+    RenderLock lock;
     readAloudSpine = currentSpineIndex;
     readAloudNextPage = section->currentPage;
-    readAloudText = tts::SpeechTextBuilder();
+    readAloudText.startSection();
+    readAloudPageCount = 0;
   }
   while (tts::readAloud.pagesPending() < tts::ReadAloud::MAX_PENDING_PAGES &&
+         readAloudPageCount < tts::ReadAloud::MAX_PENDING_PAGES &&
          readAloudNextPage < static_cast<int>(section->pageCount)) {
-    std::unique_ptr<Page> page;
     {
       RenderLock lock;
-      page = section->loadPage(readAloudNextPage);
+      const std::unique_ptr<Page> page = section->loadPage(readAloudNextPage);
+      if (!page) return;  // try again on the next pass
+      readAloudPages[readAloudPageCount++] = {readAloudNextPage, readAloudText.placer()};
+      placePageWords(*page, readAloudText, [](const PageLine&, uint16_t, uint32_t) {});
     }
-    if (!page) return;  // try again on the next pass
-    appendPageSpeech(*page, readAloudText);
     const bool chapterComplete = !section->isBuilding() && !section->isPartial();
     const bool chapterEnd = chapterComplete && readAloudNextPage + 1 >= static_cast<int>(section->pageCount);
     tts::readAloud.queuePage(readAloudText.take(), chapterEnd);
     ++readAloudNextPage;
   }
+}
+
+// Underlines the words of the sentence being spoken. Called with the page's
+// B/W image in the frame buffer.
+void EpubReaderActivity::drawReadAloudMarks(const Page& page, const int fontId, const int orientedMarginTop,
+                                            const int orientedMarginLeft) const {
+  if (!readAloudActive || !readAloudHeard || !section || readAloudSpine != currentSpineIndex) return;
+  if (readAloudMarkStart == readAloudMarkEnd) return;
+  const ReadAloudPage* queued = nullptr;
+  for (size_t i = 0; i < readAloudPageCount; ++i) {
+    if (readAloudPages[i].page == section->currentPage) queued = &readAloudPages[i];
+  }
+  if (!queued) return;
+
+  constexpr int BELOW_BASELINE = 3;
+  constexpr int THICKNESS = 2;
+  // One line per run of spoken words on a text line.
+  const PageLine* runLine = nullptr;
+  int runLeft = 0;
+  int runRight = 0;
+  const auto drawRun = [&] {
+    if (!runLine) return;
+    const TextBlock* block = runLine->getBlock();
+    const int ascender =
+        renderer.getFontAscenderSize(TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId));
+    const int y = orientedMarginTop + runLine->yPos + block->getRubyShift(ascender) + ascender + BELOW_BASELINE;
+    renderer.fillRect(runLeft, y, runRight - runLeft, THICKNESS, true);
+    runLine = nullptr;
+  };
+  tts::SpeechTextBuilder placer = queued->placer;
+  placePageWords(page, placer, [&](const PageLine& line, const uint16_t i, const uint32_t place) {
+    if (place == tts::SpeechTextBuilder::NO_TEXT) return;
+    const bool spoken = place >= readAloudMarkStart && place < readAloudMarkEnd;
+    if (!spoken || &line != runLine) drawRun();
+    if (!spoken) return;
+    const TextBlock* block = line.getBlock();
+    if (!clippingText::hasVisibleText(block->wordText(i))) return;
+    const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
+    const int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), block->laidOutWord(i),
+                                               style, block->getBlockStyle().characterSpacing);
+    const Rect word = clippingWordRect(renderer, fontId, line, i, orientedMarginTop, orientedMarginLeft, width);
+    if (word.width <= 0) return;
+    runLeft = runLine ? std::min(runLeft, word.x) : word.x;
+    runRight = runLine ? std::max(runRight, word.x + word.width) : word.x + word.width;
+    runLine = &line;
+  });
+  drawRun();
+}
+
+void EpubReaderActivity::drawReadAloudPausedPanel() const {
+  constexpr int FRAME = 2;
+  constexpr int RADIUS = 12;
+  constexpr int MARGIN = 16;
+  const ReadAloudPanel panel = readAloudPanel(renderer);
+  const Rect& frame = panel.frame;
+  renderer.fillRoundedRect(frame.x - FRAME, frame.y - FRAME, frame.width + 2 * FRAME, frame.height + 2 * FRAME,
+                           RADIUS + FRAME, Color::Black);
+  renderer.fillRoundedRect(frame.x, frame.y, frame.width, frame.height, RADIUS, Color::White);
+  const char* title = tr(STR_READ_ALOUD_PAUSED);
+  renderer.drawText(UI_12_FONT_ID, frame.x + (frame.width - renderer.getTextWidth(UI_12_FONT_ID, title)) / 2,
+                    frame.y + MARGIN, title);
+  const auto drawButton = [&](const Rect& button, const char* label, const bool filled) {
+    renderer.fillRoundedRect(button.x, button.y, button.width, button.height, RADIUS, Color::Black);
+    if (!filled) {
+      renderer.fillRoundedRect(button.x + FRAME, button.y + FRAME, button.width - 2 * FRAME, button.height - 2 * FRAME,
+                               RADIUS - FRAME, Color::White);
+    }
+    renderer.drawText(UI_12_FONT_ID, button.x + (button.width - renderer.getTextWidth(UI_12_FONT_ID, label)) / 2,
+                      button.y + (button.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2, label, !filled);
+  };
+  drawButton(panel.continueButton, tr(STR_READ_ALOUD_CONTINUE), true);
+  drawButton(panel.stopButton, tr(STR_READ_ALOUD_STOP), false);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 #endif  // CROSSPOINT_TTS

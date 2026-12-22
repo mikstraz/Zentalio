@@ -10,6 +10,7 @@ struct AtomFrontendResult {
     std::string normalized_text;
     std::vector<int32_t> tokens;
     std::vector<std::string> spelled_words;
+    std::vector<std::string> skipped_words; // CrossPoint: tokens with no pronunciation
 };
 // ALX2 uses SNL2's bounded hash/block layout with a distinct magic, map hash,
 // case-sensitive keys, and separate gold/silver dictionaries.

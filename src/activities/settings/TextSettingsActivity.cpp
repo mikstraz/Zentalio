@@ -147,12 +147,14 @@ void TextSettingsActivity::rebuildRowItems() {
 // which snaps SETTINGS.fontPointSize into the new family's set — but entry does
 // not, so the highlight is resolved by snapping rather than by exact match.
 void TextSettingsActivity::rebuildSizeList() {
-  const std::vector<uint8_t> points = readerFontPointSizes(registry_, SETTINGS.sdFontFamilyName);
+  // Above a built-in family's sizes come the larger ones of a card family.
+  const std::vector<uint8_t> points = readerFontSizeChoices(registry_, SETTINGS.sdFontFamilyName);
 
   // The stored size can still sit outside this family's set — e.g. the family
   // was deleted while selected, or the card was swapped. Highlight the size the
   // reader actually renders, which getReaderFontId() resolves the same way.
-  const uint8_t selectedPt = snapToNearestPointSize(points, SETTINGS.fontPointSize);
+  const uint8_t selectedPt =
+      points[currentReaderFontSizeChoice(points, registry_, SETTINGS.sdFontFamilyName, SETTINGS.fontPointSize)];
 
   sizes_.clear();
   sizes_.reserve(points.size());
@@ -394,9 +396,21 @@ void TextSettingsActivity::activateRow(int row) {
 void TextSettingsActivity::applySize(int listIndex) {
   RenderLock lock;
 
-  currentSizeIndex_ = listIndex;
-  SETTINGS.fontPointSize = sizes_[listIndex].pointSize;
+  const bool familyChanged = SETTINGS.setReaderFontPointSize(registry_, sizes_[listIndex].pointSize);
   sdFontSystem.ensureLoaded(renderer, /*retryUnavailable=*/false);
+  if (!familyChanged) {
+    currentSizeIndex_ = listIndex;
+    return;
+  }
+  // The size belongs to a card family, which is the reader font now: the Font
+  // tab's mark and this tab's list (that family's sizes) both follow.
+  currentFamilyIndex_ = findCurrentFontIndex(registry_, SETTINGS.sdFontFamilyName, SETTINGS.fontFamily);
+  tabNavs[static_cast<int>(Tab::Family)].selected = currentFamilyIndex_ + 1;
+  rebuildSizeList();
+  rebuildRowItems();
+  auto& nav = activeNav();
+  nav.selected = currentSizeIndex_ + 1;
+  nav.followOnBuild = true;
 }
 
 void TextSettingsActivity::confirmLayoutRow(int row) {

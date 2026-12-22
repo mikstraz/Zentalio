@@ -68,6 +68,36 @@ void appendMetadataText(std::string& out, const XML_Char* text, const int len, b
   }
 }
 
+// Whether an id or a file name names a cover: "cover" in any letter case, also
+// as "cover-image", "cover1", "front_cover" or "bookcover". Not as a part of
+// another word ("backcover", "discover", "covered"), and not the folder a
+// file is in ("covers/plate1.jpg").
+bool namesCover(const std::string& text) {
+  const size_t slash = text.rfind('/');
+  const size_t nameStart = slash == std::string::npos ? 0 : slash + 1;
+  // Whether text holds `word` (lower case) at `at`, in any letter case.
+  const auto holds = [&text](const size_t at, const char* word) {
+    for (size_t i = 0; word[i] != '\0'; ++i) {
+      if (at + i >= text.size() || std::tolower(static_cast<unsigned char>(text[at + i])) != word[i]) return false;
+    }
+    return true;
+  };
+  // Whether the name's letters begin at `at`: no letter stands before it.
+  const auto startsLetters = [&text, nameStart](const size_t at) {
+    return at == nameStart || !std::isalpha(static_cast<unsigned char>(text[at - 1]));
+  };
+  for (size_t at = nameStart; at + 5 <= text.size(); ++at) {
+    if (!holds(at, "cover")) continue;
+    const bool begins = startsLetters(at) || (at >= nameStart + 5 && holds(at - 5, "front") && startsLetters(at - 5)) ||
+                        (at >= nameStart + 4 && holds(at - 4, "book") && startsLetters(at - 4));
+    const size_t after = at + 5;
+    const bool ends = after >= text.size() || !std::isalpha(static_cast<unsigned char>(text[after])) ||
+                      holds(after, "image") || holds(after, "img") || holds(after, "page") || holds(after, "art");
+    if (begins && ends) return true;
+  }
+  return false;
+}
+
 std::string lowerAscii(std::string value) {
   for (char& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return value;
@@ -347,6 +377,14 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
       } else {
         LOG_DBG("COF", "Ignoring meta cover item '%s' with non-image media type: %s", itemId.c_str(),
                 mediaType.c_str());
+      }
+    }
+
+    if (namesCover(itemId) || namesCover(href)) {
+      if (startsWithImageMediaType(mediaType)) {
+        if (self->namedCoverImageHref.empty()) self->namedCoverImageHref = href;
+      } else if (self->namedCoverPageHref.empty() && mediaType.find("html") != std::string::npos) {
+        self->namedCoverPageHref = href;
       }
     }
 

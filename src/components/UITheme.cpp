@@ -36,7 +36,12 @@ void UITheme::reload() {
   setTheme(themeType);
 }
 
-bool UITheme::supportsCoverGrid() { return HalMemory::getPsramHeap().totalBytes > 0; }
+bool UITheme::supportsCoverGrid() {
+  // The main loop asks on every pass, so this must not be a heap statistics call:
+  // those walk the PSRAM heap with interrupts off, long enough for a screen refresh
+  // in flight to miss its data (seen as a doubled strip at the panel's edge).
+  return HalMemory::hasPsram();
+}
 
 bool UITheme::hasCoverGridHome() { return SETTINGS.uiTheme == CrossPointSettings::COVER_GRID && supportsCoverGrid(); }
 

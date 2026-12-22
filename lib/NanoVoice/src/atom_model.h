@@ -36,8 +36,8 @@ using AtomSamples = std::vector<double,AtomAllocator<double>>;
 // y[rows, out] = x[rows, in] . w[out, in]^T, using esp-dsp dot products on device.
 void atom_float_matrix(const float* x,size_t rows,int in,int out,const AtomFloats& w,float* y);
 
-// c[m][k] = a[m][n] . b[n][k], each output summed in order over n; esp-dsp's
-// S3 matrix product on device (16-byte aligned arrays, m, n, k multiples of 4).
+// c[m][k] = a[m][n] . b[n][k], each output summed in order over n.
+// CrossPoint: plain C++ on every target; any m, n, k.
 void atom_multiply(const float* a, const float* b, float* c, int m, int n, int k);
 
 // Weight matrix [out][in] for atom_matrix(), rows stored as any GGML type
@@ -86,9 +86,11 @@ public:
                               int in, int out) const;
     void matrix_into(const std::string& weight_name,const float* input,
                      size_t rows,int in,int out,float* output) const;
+    // CrossPoint: pace scales every predicted duration; 1 is the voice's own.
     AtomFeatures predict(const std::vector<int32_t>& ids, int speaker,
                          int max_frames = 4096,
-                         const std::vector<int32_t>* alignment_durations = nullptr) const;
+                         const std::vector<int32_t>* alignment_durations = nullptr,
+                         float pace = 1.0f) const;
     const AtomFloats& weight(const std::string& name) const;
     // Computed on first use: only the experimental FIR-folding modes need it,
     // and its double-precision setup costs about a second on the ESP32-S3.

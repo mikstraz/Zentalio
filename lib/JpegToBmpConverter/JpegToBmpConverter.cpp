@@ -5,6 +5,7 @@
 #include <JPEGDEC.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -12,6 +13,7 @@
 #include <cstring>
 
 #include "BmpStreamWriter.h"
+#include "ProgressiveJpeg.h"
 
 namespace {
 
@@ -19,7 +21,21 @@ namespace {
 constexpr int MAX_MCU_HEIGHT = 16;
 constexpr size_t JPEG_DECODER_SIZE = 20 * 1024;
 constexpr size_t MIN_FREE_HEAP = JPEG_DECODER_SIZE + 32 * 1024;
+
+// Memory the decoder can take. Where malloc() may use PSRAM, the decoder goes
+// there (it is above the size kept in internal RAM), and so does the rest once
+// internal RAM is full. A book with a very large package file holds over 20 KB
+// of internal RAM while its cover is made, and must not fail for that.
+size_t freeForDecoder() {
+#if CONFIG_SPIRAM_USE_MALLOC
+  return ESP.getFreeHeap() + heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+#else
+  return ESP.getFreeHeap();
+#endif
+}
 constexpr uint32_t FP_ONE = 1UL << 16;
+constexpr int MAX_IMAGE_WIDTH = 2048;
+constexpr int MAX_IMAGE_HEIGHT = 3072;
 
 // Static file pointer for JPEGDEC open callback.
 // Safe in single-threaded embedded context; never accessed concurrently.
@@ -235,6 +251,45 @@ int bmpDrawCallback(JPEGDRAW* pDraw) {
   return ctx->error ? 0 : 1;
 }
 
+#if CROSSPOINT_JPEG_FULL_PROGRESSIVE
+enum class FullDecode { NotDone, Done, Failed };
+
+// A progressive JPEG decoded in full and scaled down like any other image.
+// NotDone leaves the output untouched, so the caller can go on with the 1/8
+// decode.
+FullDecode convertProgressiveInFull(HalFile& jpegFile, Print& bmpOut, const int targetWidth, const int targetHeight,
+                                    const bool oneBit, const bool crop, const bool originalThresholds,
+                                    const bool gray8) {
+  progressiveJpeg::Info info;
+  if (!progressiveJpeg::probe(jpegFile, info) || !info.progressive) return FullDecode::NotDone;
+  if (info.width > MAX_IMAGE_WIDTH || info.height > MAX_IMAGE_HEIGHT) return FullDecode::NotDone;
+  int outWidth;
+  int outHeight;
+  if (!calculateBmpOutputSize(info.width, info.height, targetWidth, targetHeight, crop, outWidth, outHeight)) {
+    return FullDecode::NotDone;
+  }
+
+  const uint32_t startedMs = millis();
+  uint8_t* gray = progressiveJpeg::decodeGray(jpegFile, info);
+  if (!gray) return FullDecode::NotDone;
+  const ScopedCleanup cleanup{[gray]() { progressiveJpeg::release(gray); }};
+
+  BmpStreamWriter output;
+  GrayRowScaler scaler;
+  if (!output.begin(bmpOut, outWidth, outHeight, oneBit, originalThresholds, gray8) ||
+      !scaler.begin(info.width, info.height, output)) {
+    return FullDecode::Failed;
+  }
+  for (int y = 0; y < info.height; y++) {
+    if (!scaler.writeRow(gray + static_cast<size_t>(y) * info.width, y)) return FullDecode::Failed;
+    if ((y & 31) == 31) yieldToIdle();
+  }
+  LOG_DBG("JPG", "Progressive JPEG %dx%d decoded in full -> %dx%d, %lu ms", info.width, info.height, outWidth,
+          outHeight, static_cast<unsigned long>(millis() - startedMs));
+  return FullDecode::Done;
+}
+#endif
+
 }  // namespace
 
 // Internal implementation with configurable target size and bit depth
@@ -250,8 +305,19 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(HalFile& jpegFile, Print& b
 #endif
   LOG_DBG("JPG", "Converting JPEG to %s BMP (target: %dx%d)", oneBit ? "1-bit" : "2-bit", targetWidth, targetHeight);
 
-  if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
-    LOG_ERR("JPG", "Not enough heap for JPEG decoder (%u free, need %u)", ESP.getFreeHeap(), MIN_FREE_HEAP);
+#if CROSSPOINT_JPEG_FULL_PROGRESSIVE
+  // Thumbnails only. A sleep cover is converted twice (2-bit, then its gray
+  // copy) on the way into sleep, where seconds of decoding are not wanted.
+  if (oneBit && targetWidth > 0 && targetHeight > 0) {
+    const FullDecode full =
+        convertProgressiveInFull(jpegFile, bmpOut, targetWidth, targetHeight, oneBit, crop, originalThresholds, gray8);
+    if (full != FullDecode::NotDone) return full == FullDecode::Done;
+  }
+#endif
+
+  if (freeForDecoder() < MIN_FREE_HEAP) {
+    LOG_ERR("JPG", "Not enough heap for JPEG decoder (%u free, need %u)", static_cast<unsigned>(freeForDecoder()),
+            static_cast<unsigned>(MIN_FREE_HEAP));
     return false;
   }
 
@@ -276,16 +342,10 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(HalFile& jpegFile, Print& b
   const bool progressiveDecode = (jpeg->getJPEGType() == JPEG_MODE_PROGRESSIVE);
   // JPEGDEC forces progressive streams to JPEG_SCALE_EIGHTH in DecodeJPEG,
   // so callback coordinates and MCU buffering must use the reduced decode grid.
-  const int decodedSrcWidth = progressiveDecode ? ((srcWidth + 7) >> 3) : srcWidth;
-  const int decodedSrcHeight = progressiveDecode ? ((srcHeight + 7) >> 3) : srcHeight;
+  int scaleShift = progressiveDecode ? 3 : 0;
+  const auto reduced = [](const int size, const int shift) { return (size + (1 << shift) - 1) >> shift; };
 
   LOG_DBG("JPG", "JPEG dimensions: %dx%d", srcWidth, srcHeight);
-  if (progressiveDecode) {
-    LOG_DBG("JPG", "Progressive JPEG decode uses 1/8 source: %dx%d", decodedSrcWidth, decodedSrcHeight);
-  }
-
-  constexpr int MAX_IMAGE_WIDTH = 2048;
-  constexpr int MAX_IMAGE_HEIGHT = 3072;
 
   if (srcWidth <= 0 || srcHeight <= 0 || srcWidth > MAX_IMAGE_WIDTH || srcHeight > MAX_IMAGE_HEIGHT) {
     LOG_DBG("JPG", "Image too large or invalid (%dx%d), max supported: %dx%d", srcWidth, srcHeight, MAX_IMAGE_WIDTH,
@@ -296,14 +356,31 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(HalFile& jpegFile, Print& b
   int outWidth;
   int outHeight;
   if (targetWidth <= 0 || targetHeight <= 0) {
-    outWidth = decodedSrcWidth;
-    outHeight = decodedSrcHeight;
+    outWidth = reduced(srcWidth, scaleShift);
+    outHeight = reduced(srcHeight, scaleShift);
   } else if (!calculateBmpOutputSize(srcWidth, srcHeight, targetWidth, targetHeight, crop, outWidth, outHeight)) {
     return false;
+  } else if (!progressiveDecode) {
+    // A baseline image far larger than the output is decoded at 1/2, 1/4 or
+    // 1/8 size, as long as that still covers the output: the decoder then
+    // skips most of its inverse transform and the scaler has fewer rows to read.
+    while (scaleShift < 3 && reduced(srcWidth, scaleShift + 1) >= outWidth &&
+           reduced(srcHeight, scaleShift + 1) >= outHeight) {
+      scaleShift++;
+    }
+  }
+  const int decodeOptions = progressiveDecode ? 0
+                            : scaleShift == 1 ? JPEG_SCALE_HALF
+                            : scaleShift == 2 ? JPEG_SCALE_QUARTER
+                            : scaleShift == 3 ? JPEG_SCALE_EIGHTH
+                                              : 0;
+  if (scaleShift != 0) {
+    LOG_DBG("JPG", "%s JPEG decode uses 1/%d source: %dx%d", progressiveDecode ? "Progressive" : "Reduced",
+            1 << scaleShift, reduced(srcWidth, scaleShift), reduced(srcHeight, scaleShift));
   }
 
-  const int scaleSrcWidth = decodedSrcWidth;
-  const int scaleSrcHeight = decodedSrcHeight;
+  const int scaleSrcWidth = reduced(srcWidth, scaleShift);
+  const int scaleSrcHeight = reduced(srcHeight, scaleShift);
   const bool needsScaling = scaleSrcWidth != outWidth || scaleSrcHeight != outHeight;
   const bool smoothUpscale =
       progressiveDecode && needsScaling && scaleSrcWidth <= outWidth && scaleSrcHeight <= outHeight;
@@ -353,7 +430,7 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(HalFile& jpegFile, Print& b
   jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
   jpeg->setUserPointer(&ctx);
 
-  rc = jpeg->decode(0, 0, 0);
+  rc = jpeg->decode(0, 0, decodeOptions);
 
   if (rc == 1 && ctx.smoothUpscale && !ctx.error) {
     finishSmoothUpscale(&ctx);

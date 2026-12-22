@@ -46,7 +46,9 @@ bool AtomSynthesizer::synthesize(const std::string& text,const AtomSynthParams& 
             runtime_log("[AtomStage] sentence=%zu tokens=%zu frontend_ms=%u frontend_cycles=%u\n",
                 ++sentences,front.tokens.size(),runtime_now_ms()-started,runtime_now_cycles()-frontend_cycles);
             for(const auto& word:front.spelled_words) runtime_log("[AtomFrontend] spelling fallback: %s\n",word.c_str());
-            auto features=model_.predict(front.tokens,params.speaker,params.max_frames);
+            // CrossPoint: words left out are logged; the pace is passed on.
+            for(const auto& word:front.skipped_words) runtime_log("[AtomFrontend] left out: %s\n",word.c_str());
+            auto features=model_.predict(front.tokens,params.speaker,params.max_frames,nullptr,params.pace);
             std::vector<float> noise;
             AtomFastOptions fast=params.fast; fast.noise_seed=params.seed+static_cast<uint32_t>(sentences-1);
             fast.filter_branches=atom_dump_enabled();

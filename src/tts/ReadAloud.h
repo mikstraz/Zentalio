@@ -11,7 +11,10 @@
 
 namespace tts {
 
-enum class Voice : uint8_t { Cassidy = 0, Mark = 1 };
+// The six voices of the model. The values are stored in the settings: add at the end.
+enum class Voice : uint8_t { Cassidy = 0, Mark = 1, Hope = 2, Sophia = 3, James = 4, Jasper = 5, Count };
+// How fast the voice speaks. Normal is the voice's own pace.
+enum class Speed : uint8_t { Slow = 0, Normal = 1, Fast = 2, Faster = 3 };
 
 // Reads book text aloud. The reader queues the text of each page in reading
 // order; a worker task speaks it through the speaker and reports each page
@@ -25,25 +28,38 @@ class ReadAloud {
 
   // Starts the worker. False if a previous worker is still finishing a piece
   // or memory is short. Voice and speaker problems show up as hasFailed().
-  bool start(Voice voice, uint8_t volumePercent);
+  bool start(Voice voice, uint8_t volumePercent, Speed speed = Speed::Normal);
   // Silences the speaker at once. The worker exits after its current piece.
   void stop();
   // stop(), then waits up to timeoutMs for the worker and powers the speaker
   // down. For deep sleep.
   void shutdown(uint32_t timeoutMs);
   void setVolume(uint8_t volumePercent);
+  // Paused: the speaker plays silence and the place in the text is kept. The
+  // worker goes on preparing speech until its buffer is full.
+  void setPaused(bool paused) { paused_ = paused; }
+  bool isPaused() const { return paused_; }
 
   bool isActive() const { return active_; }
   // False from start() until the worker has ended and let go of the speaker, which
   // can be some seconds after stop().
   bool isIdle() const { return !active_ && !workerRunning_; }
-  // Audio is waiting to be played: with the reader covered by another screen,
-  // reading continues only until the queued pages run out.
+  // Audio is waiting to be played and is not paused: with the reader covered by
+  // another screen, reading continues only until the queued pages run out.
   bool isSpeaking() const {
-    return active_ && !failed_ && written_.load(std::memory_order_acquire) != played_.load(std::memory_order_acquire);
+    return active_ && !failed_ && !paused_ &&
+           written_.load(std::memory_order_acquire) != played_.load(std::memory_order_acquire);
   }
+  // False from start() until the first sound has left for the speaker: the voice
+  // is being loaded and the first piece prepared, which takes some seconds.
+  bool hasSpoken() const { return played_.load(std::memory_order_acquire) != 0; }
+  // The piece being spoken now, as a byte range of all the text queued since
+  // start(). False when no piece is playing (before the first one, between pages
+  // with nothing queued, after the last).
+  bool spokenText(uint32_t& textStart, uint32_t& textEnd);
   // Home's Read aloud button: the reader starts reading once its page is shown.
   void requestStartOnOpen() { startOnOpen_ = true; }
+  bool startOnOpenRequested() const { return startOnOpen_; }
   bool takeStartOnOpen() {
     const bool requested = startOnOpen_;
     startOnOpen_ = false;
@@ -62,6 +78,8 @@ class ReadAloud {
   void workerMain();
   bool popPage(std::string& text, bool& chapterEnd);
   void pushMarker(uint32_t endSample);
+  void openPiece(uint32_t textStart, uint32_t textEnd, uint32_t startSample);
+  void closePiece(uint32_t endSample);
   static void onSamples(const float* samples, size_t count, void* self);
   static bool isCancelled(void* self);
   void writeRing(const int16_t* samples, size_t count);
@@ -72,9 +90,11 @@ class ReadAloud {
   // Set by the reader thread.
   std::atomic<bool> active_{false};
   std::atomic<bool> stopRequested_{false};
+  std::atomic<bool> paused_{false};
   size_t pagesQueued_ = 0;
   size_t pagesFinished_ = 0;
   Voice voice_ = Voice::Cassidy;
+  Speed speed_ = Speed::Normal;
   uint8_t volume_ = 70;
 
   // Set by the worker.
@@ -99,6 +119,22 @@ class ReadAloud {
   uint32_t markers_[MAX_PENDING_PAGES + 1] = {};
   size_t markerHead_ = 0;
   size_t markerCount_ = 0;
+
+  // Pieces whose audio has not finished playing, oldest first. The ring buffer
+  // holds 20 s of speech, so more than MAX_PIECES would have to be under a second
+  // each; one that does not fit is left out and is spoken without being reported.
+  // Guarded by lock_.
+  struct Piece {
+    uint32_t textStart;
+    uint32_t textEnd;
+    uint32_t startSample;
+    uint32_t endSample;
+    bool open;  // still being made: endSample is not known yet
+  };
+  static constexpr size_t MAX_PIECES = 32;
+  Piece pieces_[MAX_PIECES] = {};
+  size_t pieceHead_ = 0;
+  size_t pieceCount_ = 0;
 };
 
 extern ReadAloud readAloud;

@@ -94,6 +94,10 @@ class ContentOpfParser final : public Print {
   std::string tocNavPath;  // EPUB 3 nav document path
   std::string coverItemHref;
   std::string guideCoverPageHref;  // Guide reference with type="cover" or "cover-page" (points to XHTML wrapper)
+  // For a book that declares no cover: the first manifest image, and the first
+  // other manifest item (an XHTML wrapper), whose id or path names a cover.
+  std::string namedCoverImageHref;
+  std::string namedCoverPageHref;
   std::string textReferenceHref;
   std::vector<std::string> cssFiles;  // CSS stylesheet paths
 

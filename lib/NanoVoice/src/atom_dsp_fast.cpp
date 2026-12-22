@@ -3,6 +3,7 @@
 #include "fast_math.h"
 #include "inflect-nano.h"
 #include "memory_trace.h"
+#include "parallel.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -68,16 +69,38 @@ uint32_t phase_offset(double radians) {
 }
 // The ESP32-S3 FPU is single precision, so the 65-tap zero-padded FIR runs
 // in float; the device path filters only the summed signal.
+// CrossPoint: away from the ends, four outputs are summed side by side, so
+// each pass reads one coefficient and one new input for four multiply-adds;
+// each output still adds its 65 products in the same order. Each core filters
+// half of the signal.
 AtomFloats fir(const AtomFloats& x,const AtomFloats& coeff) {
     const int samples=static_cast<int>(x.size());
     const float* c=coeff.data();
+    const float* in=x.data();
     AtomFloats y(samples);
-    for(int i=0;i<samples;++i) {
+    float* out=y.data();
+    auto one=[&](int i) {
         const int first=std::max(0,32-i),last=std::min(65,samples+32-i);
         float sum=0;
-        for(int k=first;k<last;++k) sum+=x[i+k-32]*c[k];
-        y[i]=sum;
-    }
+        for(int k=first;k<last;++k) sum+=in[i+k-32]*c[k];
+        out[i]=sum;
+    };
+    parallel_for(samples,[&](int begin,int end) {
+        int i=begin;
+        for(;i<end&&i<32;++i) one(i);
+        for(;i+4<=end&&i+3+32<samples;i+=4) {
+            const float* p=in+i-32;
+            float s0=0,s1=0,s2=0,s3=0;
+            float x0=p[0],x1=p[1],x2=p[2];
+            for(int k=0;k<65;++k) {
+                const float w=c[k],x3=p[k+3];
+                s0+=x0*w; s1+=x1*w; s2+=x2*w; s3+=x3*w;
+                x0=x1; x1=x2; x2=x3;
+            }
+            out[i]=s0; out[i+1]=s1; out[i+2]=s2; out[i+3]=s3;
+        }
+        for(;i<end;++i) one(i);
+    });
     return y;
 }
 int reflect(int p,int samples) {
@@ -143,6 +166,10 @@ AtomAudio AtomDspFast::render(const AtomModel& model,const AtomFeatures& f,
     std::array<uint32_t,80> theta_offsets;
     for(int h=0;h<80;++h) theta_offsets[h]=phase_offset(theta[h]);
     constexpr float phase_per_hz=static_cast<float>(turn/24000);
+    // CrossPoint: the harmonic and the noise branch share no state, so each
+    // runs on its own core; the times below are per branch.
+    uint32_t harmonic_cycles=0,harmonic_time=0,noise_cycles=0,noise_time=0;
+    auto render_harmonics=[&] {
     uint32_t phase=0;
     const uint32_t harmonic_started=runtime_now_cycles();
     const uint32_t harmonic_ms=runtime_now_ms();
@@ -214,9 +241,11 @@ AtomAudio AtomDspFast::render(const AtomModel& model,const AtomFeatures& f,
         keep_right_edge();
         if(runtime_cancelled()) throw std::runtime_error("Atom cancelled");
     }
+    harmonic_cycles=runtime_now_cycles()-harmonic_started; harmonic_time=runtime_now_ms()-harmonic_ms;
+    };
+    auto render_noise=[&] {
     const uint32_t noise_started=runtime_now_cycles();
     const uint32_t noise_ms=runtime_now_ms();
-    mem_trace_heap("Atom fast harmonics");
     // Each shift retains exactly 1024-300=724 overlap samples. Normalization
     // uses the 300-value period only after all preceding windows are present.
     // Keep the FFT/OLA workspace off the MCU task stack. The source ring
@@ -263,9 +292,15 @@ AtomAudio AtomDspFast::render(const AtomModel& model,const AtomFeatures& f,
         std::fill(overlap.end()-300,overlap.end(),0);
         if(runtime_cancelled()) throw std::runtime_error("Atom cancelled");
     }
+    noise_cycles=runtime_now_cycles()-noise_started; noise_time=runtime_now_ms()-noise_ms;
+    };
+    // The caller takes part 0 (harmonics: larger arrays on its larger stack).
+    parallel_for(2,[&](int begin,int end) {
+        for(int part=begin;part<end;++part) part==0?render_harmonics():render_noise();
+    });
+    mem_trace_heap("Atom fast harmonics and noise");
     const uint32_t fir_started=runtime_now_cycles();
     const uint32_t fir_ms=runtime_now_ms();
-    mem_trace_heap("Atom fast noise");
     const auto& fir_weights=model.weight("fir");
     const bool filter_sum=!options.filter_branches&&!options.fold_harmonic_fir&&!options.fold_noise_fir;
     if(!filter_sum&&!options.fold_harmonic_fir) result.harmonic=fir(result.harmonic,fir_weights);
@@ -278,8 +313,8 @@ AtomAudio AtomDspFast::render(const AtomModel& model,const AtomFeatures& f,
                  options.control_step,options.prune_db,options.fold_harmonic_fir,options.fold_noise_fir,
                  static_cast<double>(stats.kept_harmonics)/stats.blocks,
                  static_cast<double>(stats.skipped_samples)/samples,
-                 noise_started-harmonic_started,fir_started-noise_started,runtime_now_cycles()-fir_started,
-                 noise_ms-harmonic_ms,fir_ms-noise_ms,runtime_now_ms()-fir_ms);
+                 harmonic_cycles,noise_cycles,runtime_now_cycles()-fir_started,
+                 harmonic_time,noise_time,runtime_now_ms()-fir_ms);
     mem_trace_heap("Atom fast FIR and sum");
     return result;
 }

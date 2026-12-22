@@ -42,6 +42,7 @@ The `scripts/` directory contains CrossPoint's changes to those dependencies.
 | FreeInk SDK | MIT, with separate licenses for third-party code and assets. |
 | FreeType | FreeType License in `freeink-sdk/libs/font/FreeInkFont/third_party/freetype/FTL.TXT`. |
 | stb_truetype | MIT or its public-domain alternative. |
+| stb_image (modified, `lib/StbImage/`) | MIT or its public-domain alternative; MIT text in `borrowed-code.txt`. Only in Metalio E-Ink4-Plus builds. |
 | ESP-IDF | Apache-2.0 and separate terms for some components. |
 | GCC runtime libraries | Their source grants include the GCC Runtime Library Exception. |
 | Copied utilities, browser code, and Unicode data | `borrowed-code.txt`. |

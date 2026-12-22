@@ -306,13 +306,7 @@ void ActivityManager::loop() {
       return;
     }
     if (pendingAction == PendingAction::Pop) {
-#if CROSSPOINT_MODERN_THEME
-      changeWaiting.store(true);
-#endif
       RenderLock lock;
-#if CROSSPOINT_MODERN_THEME
-      changeWaiting.store(false);
-#endif
 
       if (!currentActivity) {
         // Should never happen in practice
@@ -365,13 +359,7 @@ void ActivityManager::loop() {
 
     } else if (pendingActivity) {
       // Current activity has requested a new activity to be launched
-#if CROSSPOINT_MODERN_THEME
-      changeWaiting.store(true);
-#endif
       RenderLock lock;
-#if CROSSPOINT_MODERN_THEME
-      changeWaiting.store(false);
-#endif
 
       if (pendingAction == PendingAction::Replace || pendingAction == PendingAction::ReplaceForSleep) {
         // Destroy the current activity
@@ -726,7 +714,14 @@ void ActivityManager::requestUpdateAndWait() {
 // RenderLock
 
 RenderLock::RenderLock(Mode mode) {
+#if CROSSPOINT_MODERN_THEME
+  // Long work under the lock (the Library makes covers there) gives way to a blocked taker.
+  if (mode == Mode::Blocking) activityManager.renderLockWaiters.fetch_add(1);
+#endif
   isLocked = xSemaphoreTake(activityManager.renderingMutex, mode == Mode::Try ? 0 : portMAX_DELAY) == pdTRUE;
+#if CROSSPOINT_MODERN_THEME
+  if (mode == Mode::Blocking) activityManager.renderLockWaiters.fetch_sub(1);
+#endif
   assert((mode == Mode::Try || isLocked) && "Blocking render lock acquisition failed");
 }
 

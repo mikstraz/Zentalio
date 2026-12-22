@@ -8,6 +8,7 @@ namespace inflect {
 struct AtomSynthParams {
     int speaker = 0;
     int max_frames = 4096;
+    float pace = 1.0f; // CrossPoint: see AtomModel::predict
     uint32_t seed = 7717;
     bool exact_dsp = false;
     bool table_activations = false;

@@ -30,6 +30,7 @@
 #if CROSSPOINT_MODERN_THEME
 #include "HighlightsActivity.h"
 #include "activities/meditation/MeditationActivity.h"
+#include "activities/util/IntervalSelectionActivity.h"
 #if CROSSPOINT_CHESS
 #include "activities/chess/ChessActivity.h"
 #endif
@@ -671,8 +672,21 @@ void HomeActivity::loopModern() {
       onSettingsOpen();
       break;
     case ModernHomeUi::Action::EditGoals:
-      // The yearly book goal and the weekly reading goal are Display settings.
-      activityManager.goToSettings(SettingsSection::Display);
+      // The Goals page's pencil (or Confirm) edits the yearly book goal in a dialog;
+      // the weekly goal is changed in Display settings. The side buttons step by 5 books.
+      if (auto dialog = makeUniqueNoThrow<IntervalSelectionActivity>(
+              renderer, mappedInput, "YearlyBookGoal", StrId::STR_YEARLY_BOOK_GOAL, SETTINGS.yearlyBookGoal,
+              CrossPointSettings::YEARLY_BOOK_GOAL_MIN, CrossPointSettings::YEARLY_BOOK_GOAL_MAX,
+              CrossPointSettings::YEARLY_BOOK_GOAL_STEP, 5 * CrossPointSettings::YEARLY_BOOK_GOAL_STEP)) {
+        startActivityForResult(std::move(dialog), [](const ActivityResult& result) {
+          const auto* picked = std::get_if<IntervalResult>(&result.data);
+          if (result.isCancelled || !picked) return;
+          SETTINGS.yearlyBookGoal = static_cast<uint8_t>(picked->value);
+          SETTINGS.saveToFile();
+        });
+      } else {
+        LOG_ERR("HOME", "OOM: goal dialog");
+      }
       break;
     case ModernHomeUi::Action::Highlights:
       // The list opens on top of Home; Home's Highlights page then shows the highlight
@@ -728,15 +742,21 @@ void HomeActivity::renderModern() {
   modernUi->render(book, continueReadingProgress);
   renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstRenderDone = true;
-  // A missing cover thumb is made after the first paint; loadRecentCovers asks for a redraw.
+  // A missing cover thumb is made after the first paint, and a second paint shows it.
   if (!recentsLoaded && !recentsLoading && book) {
-    // Only the shown book needs a thumb; the others are kept for highlights.
-    std::vector<RecentBook> others(std::make_move_iterator(recentBooks.begin() + 1),
-                                   std::make_move_iterator(recentBooks.end()));
-    recentBooks.resize(1);
-    loadRecentCovers(ModernHomeUi::COVER_THUMB_HEIGHT);
-    recentBooks.insert(recentBooks.end(), std::make_move_iterator(others.begin()),
-                       std::make_move_iterator(others.end()));
+    // Only the shown book needs a thumb. It is made by the rules the Library
+    // uses: the book's own cover, or the image in its folder.
+    recentsLoading = true;
+    RecentBook& shown = recentBooks.front();
+    const std::string pathBefore = shown.coverBmpPath;
+    bool showingLoading = false;
+    Rect popupRect;
+    loadGridCover(shown, ModernHomeUi::COVER_THUMB_HEIGHT, showingLoading, popupRect);
+    const bool pathChanged = shown.coverBmpPath != pathBefore;
+    if (pathChanged) RECENT_BOOKS.updateBook(shown.path, shown.title, shown.author, shown.coverBmpPath);
+    recentsLoaded = true;
+    recentsLoading = false;
+    if (pathChanged || showingLoading) requestUpdate();
   }
   loadHighlightCover();
 }

@@ -44,6 +44,29 @@ inline int builtinReaderFontVariant(const int fontId, const float scale) {
 // Never returns empty.
 std::vector<uint8_t> readerFontPointSizes(const SdCardFontRegistry* registry, const char* sdFamilyName);
 
+// Typeface of the built-in reader font. A vector family on the card whose name
+// starts with it is the first choice for the sizes above the built-in set.
+inline constexpr char BUILTIN_READER_TYPEFACE[] = "Noto Sans";
+
+// Longest card family name the settings can store (CrossPointSettings::sdFontFamilyName).
+inline constexpr size_t READER_FONT_FAMILY_NAME_MAX = 31;
+
+// Sizes to offer for the active reader font, ascending: readerFontPointSizes(),
+// and, while a built-in family is active, the larger sizes of a vector family on
+// the card, two points apart. Choosing one of those makes that family the reader
+// font (CrossPointSettings::setReaderFontPointSize). Never returns empty.
+std::vector<uint8_t> readerFontSizeChoices(const SdCardFontRegistry* registry, const char* sdFamilyName);
+
+// Index in `choices` (from readerFontSizeChoices() for the same family) of the
+// size the reader renders now: the stored size snapped to the active family's.
+size_t currentReaderFontSizeChoice(const std::vector<uint8_t>& choices, const SdCardFontRegistry* registry,
+                                   const char* sdFamilyName, uint8_t storedPointSize);
+
+// The card family a size from readerFontSizeChoices() belongs to when the active
+// family does not have it. nullptr when the active family has the size.
+const SdCardFontFamilyInfo* readerFontFamilyForSize(const SdCardFontRegistry* registry, const char* sdFamilyName,
+                                                    uint8_t pointSize);
+
 // Closest entry in `sizes` (ascending, `count` > 0) to `pt`; ties resolve to the
 // smaller size. Takes a raw range rather than a vector because getReaderFontId()
 // runs inside the page render loop and must not allocate.

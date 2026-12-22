@@ -72,8 +72,8 @@ class ActivityManager {
   uint32_t screenVisit = 0;
 
 #if CROSSPOINT_MODERN_THEME
-  // The main loop waits for the render lock to change the screen.
-  std::atomic<bool> changeWaiting{false};
+  // Tasks blocked on the render lock at this moment. Counted by RenderLock.
+  std::atomic<uint8_t> renderLockWaiters{0};
   // Sets the Zentalio tab bar for the screen on top. Call with the render lock held.
   void syncTabBar();
 #endif
@@ -126,8 +126,9 @@ class ActivityManager {
   bool isForegroundHomeShown() const;
   uint32_t visit() const { return screenVisit; }
 #if CROSSPOINT_MODERN_THEME
-  // A screen change waits for the render lock: long work under that lock gives way.
-  bool screenChangeWaiting() const { return changeWaiting.load(); }
+  // Another task waits for the render lock (input, a screen change, sleep, a
+  // refresh press): long work under that lock gives way.
+  bool renderLockWanted() const { return renderLockWaiters.load() != 0; }
 #endif
   bool remoteTurn(bool forward, bool chapter);
   // A remote button mapped to the reader menu (true) or to a new clipping (false).

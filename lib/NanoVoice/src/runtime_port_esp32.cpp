@@ -21,25 +21,22 @@ namespace inflect {
 namespace {
 RuntimeConfig g_runtime_config;
 
-// Internal RAM is scarce next to the reader; only small scratch stays there.
+// Work buffers come from PSRAM. On the E-Ink4-Plus matrix work on PSRAM (through
+// the data cache) measured as fast as on main internal RAM, which is short
+// while the reader, the display and the speaker run. So the engine's
+// "internal preferred" buffers are served from PSRAM too, and its comments about
+// internal scratch buffers do not hold on this port. Internal RAM is the fallback
+// for small buffers and the only source for "internal required" ones, and then
+// only main RAM: without MALLOC_CAP_DMA the heap also hands out the low-power
+// domain's RAM, where the same work measured about 60 times slower.
+constexpr uint32_t FAST_INTERNAL = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
 constexpr size_t INTERNAL_SCRATCH_LIMIT = 8 * 1024;
 
 void* allocScratch(const size_t bytes, const ScratchMemoryKind kind) {
-  switch (kind) {
-    case ScratchMemoryKind::InternalRequired:
-      return heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    case ScratchMemoryKind::InternalPreferred:
-      if (bytes <= INTERNAL_SCRATCH_LIMIT) {
-        if (void* p = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) return p;
-      }
-      break;
-    case ScratchMemoryKind::Default:
-    case ScratchMemoryKind::Psram:
-      break;
-  }
+  if (kind == ScratchMemoryKind::InternalRequired) return heap_caps_malloc(bytes, FAST_INTERNAL);
   if (void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) return p;
   if (kind == ScratchMemoryKind::Psram || bytes > INTERNAL_SCRATCH_LIMIT) return nullptr;
-  return std::malloc(bytes);
+  return heap_caps_malloc(bytes, FAST_INTERNAL);
 }
 }  // namespace
 

@@ -284,6 +284,12 @@ void ReaderActivity::render(RenderLock&&) {
   }
 
   renderBook();
+  // The page that was already shown, painted again: its time on screen goes on
+  // counting from the turn that showed it.
+  if (samePageRepaint) {
+    samePageRepaint = false;
+    return;
+  }
   bool fromChip = false;
   const int64_t epoch = readingSessionLog::clockNow(&fromChip);
   readerSession.onRenderComplete(millis(), epoch, fromChip, getProgressBasisPoints());

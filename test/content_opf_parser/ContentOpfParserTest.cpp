@@ -278,6 +278,30 @@ TEST(ContentOpfParserCover, GuideOnlyCoverHasAPathWithoutAResolvedImage) {
   EXPECT_EQ(parser.guideCoverPageHref, "OPS/cover.xhtml");
 }
 
+TEST(ContentOpfParserCover, FindsItemsNamedAsTheCoverWhenNoneIsDeclared) {
+  const auto namedImage = [](const char* id, const char* href) {
+    const std::string xml = std::string(R"(<package><metadata/><manifest><item id=")") + id + R"(" href=")" + href +
+                            R"(" media-type="image/jpeg"/></manifest><spine/></package>)";
+    const std::string cachePath = "/missing-cache";
+    const std::string basePath = "";
+    Storage = {};
+    ContentOpfParser parser(cachePath, basePath, xml.size(), nullptr);
+    parse(parser, xml);
+    EXPECT_TRUE(parser.coverItemHref.empty());
+    return parser.namedCoverImageHref;
+  };
+  EXPECT_EQ(namedImage("x1", "images/cover.jpg"), "images/cover.jpg");
+  EXPECT_EQ(namedImage("x1", "Images/Cover-Image.jpeg"), "Images/Cover-Image.jpeg");
+  EXPECT_EQ(namedImage("x1", "front_cover.jpg"), "front_cover.jpg");
+  EXPECT_EQ(namedImage("x1", "img/bookcover1.jpg"), "img/bookcover1.jpg");
+  EXPECT_EQ(namedImage("coverimage", "img/0001.jpg"), "img/0001.jpg");
+  // Other words that hold "cover", and a folder with that name.
+  EXPECT_EQ(namedImage("x1", "images/backcover.jpg"), "");
+  EXPECT_EQ(namedImage("x1", "images/covered_bridge.jpg"), "");
+  EXPECT_EQ(namedImage("x1", "images/discovery.jpg"), "");
+  EXPECT_EQ(namedImage("x1", "covers/plate1.jpg"), "");
+}
+
 TEST(ContentOpfParserCover, ReadingParserStillOpensManifestCache) {
   const std::string xml = R"(<package><metadata/>
     <manifest><item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/></manifest>

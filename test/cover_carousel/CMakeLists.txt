@@ -1,0 +1,4 @@
+add_executable(CoverCarouselTest CoverCarouselCoreTest.cpp)
+target_link_libraries(CoverCarouselTest PRIVATE crosspoint_test_common GTest::gtest_main)
+target_include_directories(CoverCarouselTest PRIVATE ${REPO_ROOT}/src)
+gtest_discover_tests(CoverCarouselTest)

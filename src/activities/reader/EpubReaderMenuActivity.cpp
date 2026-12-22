@@ -68,6 +68,10 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
                                             const bool hasBookmarks, const bool hasClippings) {
   items.clear();
   items.reserve(MAX_MENU_ITEMS);
+#if CROSSPOINT_TTS
+  // First, so it is one tap away from any page.
+  items.push_back({MenuAction::READ_ALOUD, StrId::STR_READ_ALOUD});
+#endif
   items.push_back({MenuAction::SELECT_CHAPTER, StrId::STR_SELECT_CHAPTER});
   if (hasFootnotes) {
     items.push_back({MenuAction::FOOTNOTES, StrId::STR_FOOTNOTES});
@@ -93,9 +97,6 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
     items.push_back({MenuAction::DICTIONARY, StrId::STR_LOOKUP});
   }
   items.push_back({MenuAction::ROTATE_SCREEN, StrId::STR_ORIENTATION});
-#if CROSSPOINT_TTS
-  items.push_back({MenuAction::READ_ALOUD, StrId::STR_READ_ALOUD});
-#endif
   items.push_back({MenuAction::AUTO_PAGE_TURN, StrId::STR_AUTO_TURN_PAGES_PER_MIN});
   items.push_back({MenuAction::GO_TO_PERCENT, StrId::STR_GO_TO_PERCENT});
   items.push_back({MenuAction::SCREENSHOT, StrId::STR_SCREENSHOT_BUTTON});
@@ -168,7 +169,7 @@ void EpubReaderMenuActivity::activateIndex(const int index) {
   }
 
   if (selectedAction == MenuAction::NIGHT_MODE) {
-    SETTINGS.screenInverted = SETTINGS.screenInverted == 0 ? 1 : 0;
+    SETTINGS.setNightMode(SETTINGS.screenInverted == 0);
     SETTINGS.saveToFile();
     requestUpdate();
     return;

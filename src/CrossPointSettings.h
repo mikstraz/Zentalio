@@ -411,9 +411,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Save successful dictionary lookups to vocabulary history (default off).
   uint8_t vocabularyHistoryEnabled = 0;
 #if CROSSPOINT_TTS
-  // Read aloud: 0 = Cassidy, 1 = Mark (tts::Voice); speaker volume in percent.
+  // Read aloud: the voice is a tts::Voice (0 = Cassidy, 1 = Mark, ...); speaker volume in percent.
   uint8_t readAloudVoice = 0;
   uint8_t readAloudVolume = 70;
+  // tts::Speed
+  uint8_t readAloudSpeed = 1;
   static constexpr uint8_t READ_ALOUD_VOLUME_MIN = 10;
   static constexpr uint8_t READ_ALOUD_VOLUME_MAX = 100;
   static constexpr uint8_t READ_ALOUD_VOLUME_STEP = 10;
@@ -444,6 +446,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t libraryUseMetadata = 1;
   // Library Recent tab lists only opened books, without the by-arrival list below them (0 = off, 1 = on)
   uint8_t libraryRecentOpenedOnly = 0;
+  // Zentalio Library: rows with small covers instead of the carousel.
+  uint8_t libraryListView = 0;
   // Remove a book from the Recent Books list when its End-of-Book screen is reached (0 = off, 1 = on)
   uint8_t removeReadBooksFromRecents = 0;
   // Move epub to /Read/ folder on SD card when finished (0 = disabled, 1 = enabled)
@@ -522,6 +526,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     return PowerButtonInput::LONG_PRESS_MS + (BoardConfig::isEegoA4() ? 400 : 0);
   }
   int getReaderFontId() const;
+  // Stores a size chosen from readerFontSizeChoices(). A size the active family
+  // does not have comes from a card family, which becomes the reader font: true
+  // then. The caller loads the font (SdCardFontSystem::ensureLoaded) and saves.
+  bool setReaderFontPointSize(const SdCardFontRegistry* registry, uint8_t pointSize);
   // The reader font nearest pointSize (an SD family has one size).
   int getReaderFontId(uint8_t pointSize) const;
 
@@ -580,6 +588,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   float getReaderLineCompression() const;
   unsigned long getSleepTimeoutMs() const;
   int getRefreshFrequency() const;
+  // Night mode on or off. In a Zentalio build a Dark or Light sleep screen
+  // follows it; any other sleep screen is the owner's choice and stays.
+  void setNightMode(bool on);
 };
 
 // Helper macro to access settings

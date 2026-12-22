@@ -389,6 +389,13 @@ unsigned long CrossPointSettings::getSleepTimeoutMs() const {
   return static_cast<unsigned long>(minutes) * 60UL * 1000UL;
 }
 
+void CrossPointSettings::setNightMode(const bool on) {
+  screenInverted = on ? 1 : 0;
+#if CROSSPOINT_MODERN_THEME
+  if (sleepScreen == DARK || sleepScreen == LIGHT) sleepScreen = on ? DARK : LIGHT;
+#endif
+}
+
 int CrossPointSettings::getRefreshFrequency() const {
   switch (refreshFrequency) {
     case REFRESH_1:
@@ -417,6 +424,19 @@ void CrossPointSettings::clearSdFontFamily() {
 }
 
 int CrossPointSettings::getReaderFontId() const { return getReaderFontId(fontPointSize); }
+
+static_assert(sizeof(CrossPointSettings::sdFontFamilyName) == READER_FONT_FAMILY_NAME_MAX + 1,
+              "ReaderFontSizes offers only card families whose name fits sdFontFamilyName");
+
+bool CrossPointSettings::setReaderFontPointSize(const SdCardFontRegistry* registry, const uint8_t pointSize) {
+  // Never a family whose name does not fit: readerFontFamilyForSize() leaves those out.
+  const SdCardFontFamilyInfo* family = readerFontFamilyForSize(registry, sdFontFamilyName, pointSize);
+  if (family) {
+    memcpy(sdFontFamilyName, family->name.c_str(), family->name.size() + 1);
+  }
+  fontPointSize = pointSize;
+  return family != nullptr;
+}
 
 int CrossPointSettings::getReaderFontId(const uint8_t pointSize) const {
   // Check SD card font first

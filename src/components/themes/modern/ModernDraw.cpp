@@ -7,11 +7,13 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 
 #include "components/UITheme.h"
 #include "components/themes/BaseTheme.h"
@@ -197,6 +199,112 @@ bool drawCoverThumb(const GfxRenderer& r, const std::string& coverBmpPath, const
   }
   file.close();
   return drawn;
+}
+
+// Scales by area and dithers again: each new pixel is the average of the thumb's
+// pixels under it, so a dithered cover keeps its tones without the stripes that
+// dropping rows and columns makes.
+bool drawCoverThumbScaled(const GfxRenderer& r, const std::string& coverBmpPath, const int thumbHeight,
+                          const Rect& slot) {
+  // A 300 x 450 thumb is 18 KB; a file past this is not one of ours.
+  constexpr size_t MAX_FILE_BYTES = 64 * 1024;
+  constexpr int FIRST_PIXEL_OFFSET_AT = 10;
+  constexpr int HEADER_SIZE_AT = 14;
+  if (coverBmpPath.empty() || slot.width <= 0 || slot.height <= 0) return false;
+  HalFile file;
+  if (!Storage.openFileForRead("UI", UITheme::getCoverThumbPath(coverBmpPath, thumbHeight), file)) return false;
+  const size_t fileBytes = file.fileSize();
+  Bitmap bitmap(file);
+  const bool usable = fileBytes <= MAX_FILE_BYTES && bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.is1Bit() &&
+                      bitmap.getWidth() > 0 && bitmap.getHeight() > 0;
+  // The whole file in memory for the time of this call: the scaler reads each
+  // row several times, and one read is faster than a seek for each.
+  auto data = usable ? makeUniqueNoThrow<uint8_t[]>(fileBytes) : nullptr;
+  const bool loaded = data && file.seek(0) && file.read(data.get(), fileBytes) == static_cast<int>(fileBytes);
+  file.close();
+  if (!loaded) return false;
+
+  const int sourceWidth = bitmap.getWidth();
+  const int sourceHeight = bitmap.getHeight();
+  const size_t rowBytes = static_cast<size_t>(bitmap.getRowBytes());
+  const auto le32 = [&](const int at) {
+    return static_cast<uint32_t>(data[at]) | static_cast<uint32_t>(data[at + 1]) << 8 |
+           static_cast<uint32_t>(data[at + 2]) << 16 | static_cast<uint32_t>(data[at + 3]) << 24;
+  };
+  const size_t firstPixel = le32(FIRST_PIXEL_OFFSET_AT);
+  const size_t palette = HEADER_SIZE_AT + le32(HEADER_SIZE_AT);
+  if (palette + 8 > firstPixel || firstPixel + rowBytes * sourceHeight > fileBytes) return false;
+  const auto brightness = [&](const int entry) {
+    const uint8_t* color = data.get() + palette + 4 * entry;  // blue, green, red
+    return color[0] * 29 + color[1] * 150 + color[2] * 77;
+  };
+  const int whiteBit = brightness(1) >= brightness(0) ? 1 : 0;
+
+  // The thumb was made for a slot `madeFor` pixels high.
+  const int madeFor = UITheme::coverThumbPixels(thumbHeight);
+  const int width = std::max(1, sourceWidth * slot.height / madeFor);
+  const int height = std::max(1, sourceHeight * slot.height / madeFor);
+  const int left = slot.x + (slot.width - width) / 2;
+  const int top = slot.y + (slot.height - height) / 2;
+  // One allocation: the row being built, and two rows of dither error.
+  const size_t rowSize = static_cast<size_t>(width) + 2;
+  auto rows = makeUniqueNoThrow<int32_t[]>(rowSize * 3);
+  if (!rows) return false;
+  int32_t* sum = rows.get();
+  int32_t* error = sum + rowSize;
+  int32_t* nextError = error + rowSize;
+  std::fill(error, error + 2 * rowSize, 0);
+
+  r.fillRect(slot.x, slot.y, slot.width, slot.height, false);
+  // What shows of the picture: inside the slot and the renderer's clip.
+  const auto clip = r.getClipRect();
+  const int shownLeft = std::max(slot.x, clip[0]);
+  const int shownTop = std::max(slot.y, clip[1]);
+  const int shownRight = std::min(slot.x + slot.width, clip[0] + clip[2]);
+  const int shownBottom = std::min(slot.y + slot.height, clip[1] + clip[3]);
+  const int firstColumn = std::max(0, shownLeft - left);
+  const int lastColumn = std::min(width, shownRight - left);
+  // Source positions in 1/256 pixel.
+  const auto sourceEdge = [](const int i, const int source, const int scaled) { return i * source * 256 / scaled; };
+  for (int y = 0; y < height; ++y) {
+    const int y0 = sourceEdge(y, sourceHeight, height);
+    const int y1 = sourceEdge(y + 1, sourceHeight, height);
+    std::fill(sum, sum + rowSize, 0);
+    for (int sy = y0 >> 8; sy <= (y1 - 1) >> 8; ++sy) {
+      const int weightY = std::min(y1, (sy + 1) << 8) - std::max(y0, sy << 8);
+      const uint8_t* row =
+          data.get() + firstPixel + rowBytes * static_cast<size_t>(bitmap.isTopDown() ? sy : sourceHeight - 1 - sy);
+      for (int x = 0; x < width; ++x) {
+        const int x0 = sourceEdge(x, sourceWidth, width);
+        const int x1 = sourceEdge(x + 1, sourceWidth, width);
+        int white = 0;
+        for (int sx = x0 >> 8; sx <= (x1 - 1) >> 8; ++sx) {
+          const int bit = (row[sx >> 3] >> (7 - (sx & 7))) & 1;
+          if (bit == whiteBit) white += std::min(x1, (sx + 1) << 8) - std::max(x0, sx << 8);
+        }
+        sum[x] += weightY * (white * 255 / (x1 - x0));
+      }
+    }
+    const int py = top + y;
+    const bool rowShown = py >= shownTop && py < shownBottom;
+    for (int x = 0; x < width; ++x) {
+      // Floyd-Steinberg to black or white.
+      const int wanted = sum[x] / (y1 - y0) + error[x + 1] / 16;
+      const bool white = wanted >= 128;
+      const int rest = wanted - (white ? 255 : 0);
+      error[x + 2] += rest * 7;
+      nextError[x] += rest * 3;
+      nextError[x + 1] += rest * 5;
+      nextError[x + 2] += rest;
+      if (!white && rowShown && x >= firstColumn && x < lastColumn) r.drawPixel(left + x, py, true);
+    }
+    std::swap(error, nextError);
+    std::fill(nextError, nextError + rowSize, 0);
+  }
+  // In dark mode the cover stays a positive, as drawBitmap() keeps it.
+  r.preserveImagePolarity(left + firstColumn, std::max(top, shownTop), lastColumn - firstColumn,
+                          std::min(top + height, shownBottom) - std::max(top, shownTop));
+  return true;
 }
 
 }  // namespace modernDraw

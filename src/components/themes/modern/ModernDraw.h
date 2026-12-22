@@ -77,6 +77,9 @@ void drawFlame(const GfxRenderer& r, int x, int y, int size, bool black);
 // Draws the book's cover thumb made at thumbHeight into slot, on a white background.
 // False when the thumb is missing or unreadable.
 bool drawCoverThumb(const GfxRenderer& r, const std::string& coverBmpPath, int thumbHeight, const Rect& slot);
+// As drawCoverThumb, with the thumb made at thumbHeight drawn smaller, at slot's
+// height: one thumb file serves every size a screen shows the cover at.
+bool drawCoverThumbScaled(const GfxRenderer& r, const std::string& coverBmpPath, int thumbHeight, const Rect& slot);
 
 }  // namespace modernDraw
 

@@ -3,15 +3,20 @@
 #include "ReadAloud.h"
 
 #include <AudioManager.h>
+#include <HalMemory.h>
 #include <Logging.h>
+#include <esp_freertos_hooks.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nanovoice_api.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <iterator>
 
 #include "SpeechText.h"
 #include "VoiceFs.h"
@@ -31,12 +36,48 @@ constexpr uint32_t RING_SAMPLES = OUTPUT_RATE * 20;
 // engine holds three float copies of its audio at 24 kHz (~3 MB for 10 s).
 constexpr size_t MAX_PIECE_CHARS = 160;
 constexpr int MAX_FRAMES = 80 * 20;  // 80 frames per second; 20 s hard cap
+// Length of each sound for tts::Speed, against the voice's own: 0.85, 1, 1.15
+// and 1.3 times its pace. A 160-byte piece is about 11 s of speech at the
+// voice's own pace, so the slowest stays far below MAX_FRAMES.
+constexpr float PACE_OF_SPEED[] = {1.0f / 0.85f, 1.0f, 1.0f / 1.15f, 1.0f / 1.3f};
 constexpr uint32_t WORKER_STACK_BYTES = 16 * 1024;
 constexpr int WORKER_CORE = 0;
 constexpr int MAX_FAILURES_IN_ROW = 3;
+// How far ahead of the speaker spokenText() reports: about the time the reader
+// needs to draw the page with the new sentence marked.
+constexpr uint32_t SPOKEN_LEAD_SAMPLES = OUTPUT_RATE * 3 / 10;
+// The worker's stack must be main internal RAM. A plain task stack may come from
+// the low-power domain's RAM instead, where the engine's arrays on the stack
+// are about 60 times slower to work on.
+constexpr uint32_t WORKER_STACK_CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
+
+// Core 0's idle task keeps its whole time slice even when the worker, which has
+// the same priority, is ready: the worker would get half of the core. This hook
+// hands the slice over. The idle task still runs every tick, so the watchdog
+// that checks it stays fed. The flag is set only while the worker computes, so
+// the core can sleep while the worker waits for a page or for room in the ring.
+std::atomic<bool> workerWantsCpu{false};
+
+bool giveIdleSliceToWorker() {
+  if (!workerWantsCpu.load(std::memory_order_relaxed)) return true;  // the worker waits: the core may sleep
+  taskYIELD();
+  return false;
+}
+
+// Free and lowest-ever sizes only: both are counters. The largest free block
+// needs a heap walk with interrupts off, which a screen update cannot afford.
+void logInternalRam(const char* stage) {
+  LOG_DBG("TTS", "%s: main RAM %u free (lowest %u), with low-power RAM %u, PSRAM %u", stage,
+          static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+          static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+          static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+          static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+}
 
 // Speaker index of each Voice in the Atom model.
-constexpr int SPEAKER_OF_VOICE[] = {2 /* cassidy */, 5 /* mark */};
+constexpr int SPEAKER_OF_VOICE[] = {2 /* cassidy */, 5 /* mark */,  0 /* hope */,
+                                    1 /* sophia */,  3 /* james */, 4 /* jasper */};
+static_assert(std::size(SPEAKER_OF_VOICE) == static_cast<size_t>(Voice::Count), "one speaker for each Voice");
 
 // Mono 16-bit PCM at 16 kHz, with a data length no book reaches (18 hours).
 constexpr uint8_t WAV_HEADER[] = {'R', 'I', 'F', 'F', 0x14, 0x00, 0x00, 0x80, 'W', 'A',  'V',  'E',  'f',  'm',  't',
@@ -54,7 +95,7 @@ class LockGuard {
 
 }  // namespace
 
-bool ReadAloud::start(const Voice voice, const uint8_t volumePercent) {
+bool ReadAloud::start(const Voice voice, const uint8_t volumePercent, const Speed speed) {
   if (active_) return true;
   if (workerRunning_ && !waitForWorker(6000)) {
     LOG_ERR("TTS", "Previous read-aloud worker still running");
@@ -69,6 +110,7 @@ bool ReadAloud::start(const Voice voice, const uint8_t volumePercent) {
     return false;
   }
   voice_ = voice;
+  speed_ = speed;
   volume_ = volumePercent;
   written_ = 0;
   played_ = 0;
@@ -77,14 +119,16 @@ bool ReadAloud::start(const Voice voice, const uint8_t volumePercent) {
   pagesFinished_ = 0;
   pageHead_ = pageCount_ = 0;
   markerHead_ = markerCount_ = 0;
+  pieceHead_ = pieceCount_ = 0;
+  paused_ = false;
   for (auto& text : pageText_) std::string().swap(text);
   resampler_.reset();
   failed_ = false;
   stopRequested_ = false;
   workerRunning_ = true;
   // Priority 0 (idle): synthesis takes only time the reader leaves free.
-  if (xTaskCreatePinnedToCore(workerEntry, "read_aloud", WORKER_STACK_BYTES, this, tskIDLE_PRIORITY, nullptr,
-                              WORKER_CORE) != pdPASS) {
+  if (xTaskCreatePinnedToCoreWithCaps(workerEntry, "read_aloud", WORKER_STACK_BYTES, this, tskIDLE_PRIORITY, nullptr,
+                                      WORKER_CORE, WORKER_STACK_CAPS) != pdPASS) {
     workerRunning_ = false;
     heap_caps_free(ring_);
     ring_ = nullptr;
@@ -153,6 +197,45 @@ void ReadAloud::pushMarker(const uint32_t endSample) {
   ++markerCount_;
 }
 
+void ReadAloud::openPiece(const uint32_t textStart, const uint32_t textEnd, const uint32_t startSample) {
+  LockGuard guard(lock_);
+  if (pieceCount_ == MAX_PIECES) return;
+  pieces_[(pieceHead_ + pieceCount_) % MAX_PIECES] = {textStart, textEnd, startSample, startSample, true};
+  ++pieceCount_;
+}
+
+// Closes the piece openPiece() added last. A piece that made no sound is dropped.
+void ReadAloud::closePiece(const uint32_t endSample) {
+  LockGuard guard(lock_);
+  if (pieceCount_ == 0) return;
+  Piece& last = pieces_[(pieceHead_ + pieceCount_ - 1) % MAX_PIECES];
+  if (!last.open) return;  // the ring was full when it was opened
+  last.open = false;
+  last.endSample = endSample;
+  if (endSample == last.startSample) --pieceCount_;
+}
+
+bool ReadAloud::spokenText(uint32_t& textStart, uint32_t& textEnd) {
+  if (!lock_ || !active_) return false;
+  LockGuard guard(lock_);
+  // A little ahead of the speaker: the page needs a moment to show the new place.
+  const uint32_t now = played_.load(std::memory_order_acquire) + SPOKEN_LEAD_SAMPLES;
+  // Modular comparisons, as in takeFinishedPage().
+  while (pieceCount_ != 0) {
+    const Piece& first = pieces_[pieceHead_];
+    if (first.open || static_cast<int32_t>(now - first.endSample) < 0) break;
+    pieceHead_ = (pieceHead_ + 1) % MAX_PIECES;
+    --pieceCount_;
+  }
+  if (pieceCount_ == 0) return false;
+  const Piece& first = pieces_[pieceHead_];
+  if (static_cast<int32_t>(now - first.startSample) < 0) return false;
+  if (first.open && written_.load(std::memory_order_acquire) == first.startSample) return false;  // no sound yet
+  textStart = first.textStart;
+  textEnd = first.textEnd;
+  return true;
+}
+
 bool ReadAloud::waitForWorker(const uint32_t timeoutMs) const {
   const TickType_t started = xTaskGetTickCount();
   while (workerRunning_) {
@@ -165,11 +248,27 @@ bool ReadAloud::waitForWorker(const uint32_t timeoutMs) const {
 void ReadAloud::workerEntry(void* self) { static_cast<ReadAloud*>(self)->workerMain(); }
 
 void ReadAloud::workerMain() {
+  // The engine makes thousands of small allocations. While the worker runs, every
+  // malloc and new in the firmware tries PSRAM first, which keeps main RAM for code
+  // that asks for it by capability (display, speaker).
+  HalMemory::setSmallAllocationsPreferPsram(true);
+  const bool hooked = esp_register_freertos_idle_hook_for_cpu(giveIdleSliceToWorker, WORKER_CORE) == ESP_OK;
+  logInternalRam("worker start");
+  workerWantsCpu = true;
   bool ok = voiceFsMount();
   if (!ok) LOG_ERR("TTS", "Voice data missing: flash the TTS factory image");
   ok = ok && nanovoice::load(VOICE_FS_BASE "/atom.gguf", VOICE_FS_BASE "/lexicon.alx");
+  workerWantsCpu = false;
   if (!ok) LOG_ERR("TTS", "Could not load the voice");
-  ok = ok && speaker.begin();
+  logInternalRam("voice loaded");
+  if (ok) {
+    ok = speaker.begin();
+    logInternalRam(ok ? "speaker ready" : "speaker failed");
+    if (!ok) {
+      LOG_ERR("TTS", "Speaker could not be set up (free DMA memory %u bytes)",
+              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA)));
+    }
+  }
   if (ok) {
     speaker.setVolume(volume_);
     freeink::AudioManager::WavSource source;
@@ -185,7 +284,9 @@ void ReadAloud::workerMain() {
   std::string piece;
   bool chapterEnd = false;
   int failuresInRow = 0;
-  const int speakerIndex = SPEAKER_OF_VOICE[static_cast<uint8_t>(voice_)];
+  const int speakerIndex =
+      SPEAKER_OF_VOICE[std::min<size_t>(static_cast<uint8_t>(voice_), std::size(SPEAKER_OF_VOICE) - 1)];
+  const float pace = PACE_OF_SPEED[std::min<size_t>(static_cast<uint8_t>(speed_), std::size(PACE_OF_SPEED) - 1)];
   while (ok && !stopRequested_) {
     if (!popPage(text, chapterEnd)) {
       vTaskDelay(pdMS_TO_TICKS(50));
@@ -193,7 +294,27 @@ void ReadAloud::workerMain() {
     }
     chunker.append(text);
     while (!stopRequested_ && chunker.next(piece, chapterEnd)) {
-      if (nanovoice::speak(piece.c_str(), speakerIndex, MAX_FRAMES, onSamples, this, isCancelled, this)) {
+      const uint32_t startedMs = millis();
+      const uint32_t writtenBefore = written_.load(std::memory_order_relaxed);
+      // The first samples reach the speaker before speak() returns.
+      openPiece(chunker.pieceStart(), chunker.pieceEnd(), writtenBefore);
+      workerWantsCpu = true;
+      const bool spoken =
+          nanovoice::speak(piece.c_str(), speakerIndex, MAX_FRAMES, pace, onSamples, this, isCancelled, this);
+      workerWantsCpu = false;
+      closePiece(written_.load(std::memory_order_relaxed));
+      // One line per piece: the time spent against the speech it made. The time includes
+      // waits for room in the ring, so the two are equal once the ring is full.
+      LOG_DBG("TTS", "Piece of %u bytes: %s, %u ms for %u ms of speech; played %u ms; main RAM %u free",
+              static_cast<unsigned>(piece.size()),
+              spoken           ? "ok"
+              : stopRequested_ ? "stopped"
+                               : "failed",
+              static_cast<unsigned>(millis() - startedMs),
+              static_cast<unsigned>((written_.load(std::memory_order_relaxed) - writtenBefore) * 1000ULL / OUTPUT_RATE),
+              static_cast<unsigned>(played_.load(std::memory_order_relaxed) * 1000ULL / OUTPUT_RATE),
+              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
+      if (spoken) {
         failuresInRow = 0;
         continue;
       }
@@ -212,13 +333,16 @@ void ReadAloud::workerMain() {
   // Returns once the audio task no longer reads the ring, and turns the
   // amplifier off until the next start.
   speaker.powerDown();
+  const size_t helperHeadroom = nanovoice::helperStackHeadroom();
   nanovoice::unload();
-  LOG_INF("TTS", "Read-aloud worker done; stack headroom %u bytes",
-          static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+  LOG_INF("TTS", "Read-aloud worker done; stack headroom %u bytes, helper %u",
+          static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)), static_cast<unsigned>(helperHeadroom));
   heap_caps_free(ring_);
   ring_ = nullptr;
+  if (hooked) esp_deregister_freertos_idle_hook_for_cpu(giveIdleSliceToWorker, WORKER_CORE);
+  HalMemory::setSmallAllocationsPreferPsram(false);
   workerRunning_ = false;
-  vTaskDelete(nullptr);
+  vTaskDeleteWithCaps(nullptr);
 }
 
 void ReadAloud::onSamples(const float* samples, const size_t count, void* self) {
@@ -238,7 +362,10 @@ void ReadAloud::writeRing(const int16_t* samples, size_t count) {
     const uint32_t written = written_.load(std::memory_order_relaxed);
     const uint32_t space = RING_SAMPLES - (written - played_.load(std::memory_order_acquire));
     if (space == 0) {
+      // Called from inside speak(): let the core sleep while the ring is full.
+      workerWantsCpu = false;
       vTaskDelay(pdMS_TO_TICKS(20));
+      workerWantsCpu = true;
       continue;
     }
     const uint32_t at = written % RING_SAMPLES;
@@ -251,13 +378,13 @@ void ReadAloud::writeRing(const int16_t* samples, size_t count) {
 }
 
 // AudioManager's task: header first, then speech, or silence when the worker
-// is behind or reading was stopped. Never short, so playback never ends.
+// is behind or reading was paused or stopped. Never short, so playback never ends.
 int ReadAloud::readStream(uint8_t* dst, const size_t len) {
   size_t done = 0;
   while (streamPos_ < sizeof(WAV_HEADER) && done < len) dst[done++] = WAV_HEADER[streamPos_++];
 
   const uint32_t played = played_.load(std::memory_order_relaxed);
-  uint32_t available = stopRequested_ ? 0 : written_.load(std::memory_order_acquire) - played;
+  uint32_t available = (stopRequested_ || paused_) ? 0 : written_.load(std::memory_order_acquire) - played;
   size_t samples = std::min<size_t>((len - done) / sizeof(int16_t), available);
   uint32_t at = played % RING_SAMPLES;
   for (size_t left = samples; left;) {

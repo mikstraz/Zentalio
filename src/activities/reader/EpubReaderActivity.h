@@ -21,6 +21,7 @@
 #include "ReaderToolbarUi.h"
 #include "components/OptionPopup.h"
 #if CROSSPOINT_TTS
+#include "tts/ReadAloud.h"
 #include "tts/SpeechText.h"
 #endif
 
@@ -58,15 +59,36 @@ class EpubReaderActivity final : public ReaderActivity {
   // its audio has played. Spine and page say what is queued next and where the
   // reader should be; any other position means the reader was moved.
   bool readAloudActive = false;
+  // Paused: the page shows a panel with Continue and Stop.
+  bool readAloudPaused = false;
+  // The first sound has played; until then the page shows a notice.
+  bool readAloudHeard = false;
   int readAloudSpine = 0;
   int readAloudNextPage = 0;
   int readAloudShownSpine = 0;
   int readAloudShownPage = 0;
   tts::SpeechTextBuilder readAloudText;
+  // Queued pages whose audio has not played to the end, oldest first. Each
+  // keeps a builder that places its words in the queued text, so the page can
+  // underline the sentence being spoken. Changed under RenderLock.
+  struct ReadAloudPage {
+    int page = 0;
+    tts::SpeechTextBuilder placer;
+  };
+  ReadAloudPage readAloudPages[tts::ReadAloud::MAX_PENDING_PAGES];
+  size_t readAloudPageCount = 0;
+  // The sentence being spoken, as a range of the queued text; equal when none.
+  uint32_t readAloudMarkStart = 0;
+  uint32_t readAloudMarkEnd = 0;
+  // The next paint is the same page with the underline moved.
+  bool readAloudMarkMoved = false;
   void startReadAloud();
   void stopReadAloud();
   bool updateReadAloud();
+  bool updateReadAloudPaused();
   void queueReadAloudPages();
+  void drawReadAloudMarks(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
+  void drawReadAloudPausedPanel() const;
 #endif
   bool showBookmarkMessage = false;
   bool showDictionaryMessage = false;
@@ -95,7 +117,7 @@ class EpubReaderActivity final : public ReaderActivity {
   // Written by the loop task and read by the render task, which paints the
   // overlay as soon as it sees it open.
   std::atomic<Overlay> overlay{Overlay::None};
-  int focusedTool = 0;  // toolbar tool focus: 0=Contents, 1=Text, 2=More
+  int focusedTool = 0;  // toolbar tool focus: 0=Contents, 1=Text, 2=More, 3=Read Aloud
   int panelIndex = 0;   // selected row within the active panel
   // Panel list navigation: a tap steps one row, a hold jumps PANEL_HOLD_STEP rows in one go
   // (a contents list runs to hundreds of chapters). One jump per hold, not a repeat -- every
@@ -231,12 +253,15 @@ class EpubReaderActivity final : public ReaderActivity {
   std::string textRowValue(int row) const;
   void showTextRowPopup(int row);
   // Persist + re-paginate + re-render under the open panel (live preview).
-  void applyTextSettingLive();
+  void applyTextSettingLive(bool newFontFamily = false);
   void stepFontSize(int direction);
+  bool chooseReaderFontSize(uint8_t pointSize);
   void paintOverlayPopup();
   // Persist the reader text settings, (re)load the selected SD font, and
   // re-paginate the current chapter so changes apply without re-opening the book.
-  void applyReaderTextSettings();
+  // newFontFamily: a size choice made a card family the reader font
+  // (chooseReaderFontSize); it is then loaded before the settings are saved.
+  void applyReaderTextSettings(bool newFontFamily = false);
   // More panel rows.
   void buildMoreActions();
   std::string moreRowName(int row) const;
@@ -312,7 +337,7 @@ class EpubReaderActivity final : public ReaderActivity {
 
   bool skipLoopDelay() override;
 #if CROSSPOINT_TTS
-  bool preventAutoSleep() override { return readAloudActive; }
+  bool preventAutoSleep() override { return readAloudActive && !readAloudPaused; }
 #endif
 
   ScreenshotInfo getScreenshotInfo() const override;

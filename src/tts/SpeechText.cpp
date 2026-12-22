@@ -46,32 +46,119 @@ std::string_view cleanWord(std::string_view word) {
   }
 }
 
+bool isLetter(const char c) { return isLower(c) || (c >= 'A' && c <= 'Z'); }
+
+char lowered(const char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
+
+bool isVowel(const char c) {
+  const char l = lowered(c);
+  return l == 'a' || l == 'e' || l == 'i' || l == 'o' || l == 'u';
+}
+
+// The rest of a common word that the rule below would take for a word of its
+// own: "A" + "re", "I" + "ce". Pairs that sound the same joined or apart
+// ("Along" and "A long") are not listed.
+bool restOfCommonWord(const char initial, std::string_view rest) {
+  static constexpr std::string_view AFTER_A[] = {"re",    "ny",      "nyone",  "nything", "nybody",
+                                                 "nyway", "nywhere", "nother", "mong",    "bove",
+                                                 "ble",   "pril",    "lice",   "my",      "lex"};
+  static constexpr std::string_view AFTER_I[] = {"ce",   "cy",     "ron",   "rony",   "dea", "deas", "magine",
+                                                 "taly", "talian", "sland", "slands", "tem", "tems", "vory",
+                                                 "rish", "reland", "gnore", "sabel",  "van", "ris"};
+  char lower[10];
+  if (rest.size() > sizeof(lower)) return false;
+  for (size_t i = 0; i < rest.size(); ++i) lower[i] = lowered(rest[i]);
+  const std::string_view wanted(lower, rest.size());
+  if (initial == 'A') {
+    for (const auto word : AFTER_A) {
+      if (word == wanted) return true;
+    }
+  } else {
+    for (const auto word : AFTER_I) {
+      if (word == wanted) return true;
+    }
+  }
+  return false;
+}
+
+// Whether an initial letter is a word by itself and not the first letter of
+// `next`. The page does not keep which it was, so this goes by English: only
+// "A" and "I" are words, and only before something that can start a word
+// ("A man", "I was"), not before the rest of "After", "It", "Aunt" or "I'm".
+bool initialStandsAlone(const char initial, std::string_view next) {
+  if (initial != 'A' && initial != 'I') return false;
+  size_t letters = 0;
+  bool hasVowel = false;
+  while (letters < next.size() && isLetter(next[letters])) {
+    hasVowel = hasVowel || isVowel(next[letters]) || lowered(next[letters]) == 'y';
+    ++letters;
+  }
+  if (letters < 2 || !hasVowel) return false;
+  if (restOfCommonWord(initial, next.substr(0, letters))) return false;
+  if (isVowel(next[0])) return initial == 'I';  // "I am"; "A" is "An" before a vowel
+  if (isVowel(next[1]) || lowered(next[1]) == 'y') return true;
+  // Two consonants: a word only where English words begin with them.
+  const char pair[2] = {lowered(next[0]), lowered(next[1])};
+  return matchAny(std::string_view(pair, 2), 0,
+                  {"bl", "br", "ch", "cl", "cr", "dr", "dw", "fl", "fr", "gh", "gl", "gn", "gr", "kn", "ph", "pl", "pr",
+                   "rh", "sc", "sh", "sk", "sl", "sm", "sn", "sp", "sq", "st", "sw", "th", "tr", "tw", "wh", "wr"}) !=
+         0;
+}
+
 }  // namespace
 
-void SpeechTextBuilder::addWord(std::string_view word, const uint32_t sourceStart, const uint32_t sourceEnd,
-                                const bool paragraphStart, const bool discretionaryHyphen) {
+uint32_t SpeechTextBuilder::addWord(std::string_view word, const uint32_t sourceStart, const uint32_t sourceEnd,
+                                    const bool paragraphStart, const bool discretionaryHyphen) {
   word = cleanWord(word);
-  if (word.empty()) return;
+  if (word.empty()) return NO_TEXT;
 
-  if (hasWords_) {
+  char separator = 0;
+  if (initial_ != 0) {
+    if (initialStandsAlone(initial_, word)) separator = ' ';
+    initial_ = 0;
+  } else if (hasWords_) {
     const bool sourceKnown = lastEnd_ != UNKNOWN_SOURCE_OFFSET && sourceStart != UNKNOWN_SOURCE_OFFSET;
     if (paragraphStart) {
-      text_.push_back('\n');
+      separator = '\n';
     } else if (sourceKnown ? sourceStart > lastEnd_ : !lastHyphenated_) {
-      text_.push_back(' ');
+      separator = ' ';
     }
   }
   if (discretionaryHyphen && word.back() == '-') word.remove_suffix(1);
-  text_.append(word);
+  if (keepsText_) {
+    if (separator) text_.push_back(separator);
+    text_.append(word);
+  }
+  if (separator) ++length_;
+  const uint32_t at = length_;
+  length_ += static_cast<uint32_t>(word.size());
   hasWords_ = true;
   lastEnd_ = sourceEnd;
   lastHyphenated_ = discretionaryHyphen;
+  return at;
+}
+
+void SpeechTextBuilder::addInitial(std::string_view letter) {
+  letter = cleanWord(letter);
+  if (addWord(letter, UNKNOWN_SOURCE_OFFSET, UNKNOWN_SOURCE_OFFSET, /*paragraphStart=*/true, false) == NO_TEXT) return;
+  initial_ = letter.back();
 }
 
 std::string SpeechTextBuilder::take() {
   std::string out;
   out.swap(text_);
   return out;
+}
+
+SpeechTextBuilder SpeechTextBuilder::placer() const {
+  SpeechTextBuilder copy;
+  copy.length_ = length_;
+  copy.lastEnd_ = lastEnd_;
+  copy.hasWords_ = hasWords_;
+  copy.lastHyphenated_ = lastHyphenated_;
+  copy.initial_ = initial_;
+  copy.keepsText_ = false;
+  return copy;
 }
 
 // End of the first sentence or paragraph that finishes within `limit` bytes,
@@ -127,6 +214,7 @@ bool SpeechChunker::next(std::string& out, const bool flush) {
   size_t start = 0;
   while (start < pending_.size() && isSpace(pending_[start])) ++start;
   pending_.erase(0, start);
+  consumed_ += static_cast<uint32_t>(start);
   if (pending_.empty()) return false;
 
   size_t end = boundaryWithin(maxChars_);
@@ -142,6 +230,9 @@ bool SpeechChunker::next(std::string& out, const bool flush) {
   out.assign(pending_, 0, end);
   while (!out.empty() && isSpace(out.back())) out.pop_back();
   pending_.erase(0, end);
+  pieceStart_ = consumed_;
+  pieceEnd_ = consumed_ + static_cast<uint32_t>(out.size());
+  consumed_ += static_cast<uint32_t>(end);
   return true;
 }
 

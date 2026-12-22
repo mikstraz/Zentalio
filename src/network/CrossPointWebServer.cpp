@@ -1729,7 +1729,11 @@ void CrossPointWebServer::handlePostSettings() {
     switch (s.type) {
       case SettingType::TOGGLE: {
         const int val = doc[s.key].as<int>() ? 1 : 0;
-        if (s.valuePtr) {
+        if (s.valuePtr == &CrossPointSettings::screenInverted && !doc["sleepScreen"].is<JsonVariant>()) {
+          // As on the device, where the sleep screen follows this setting. A
+          // request that sets the sleep screen too keeps its own choice.
+          SETTINGS.setNightMode(val != 0);
+        } else if (s.valuePtr) {
           SETTINGS.*(s.valuePtr) = val;
         }
         applied++;

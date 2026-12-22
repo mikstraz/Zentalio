@@ -33,7 +33,7 @@ constexpr uint32_t TASK_STACK_BYTES = 6 * 1024;
 constexpr int TASK_CORE = 0;
 constexpr uint32_t POLL_MS = 20;
 // Silence played before the speaker powers down. ASSUMPTION: longer than the I2S
-// driver's queue (about 90 ms), so the last sound has left the speaker.
+// driver's queue (48 ms on the E-Ink4-Plus, 90 ms otherwise), so the last sound has left the speaker.
 constexpr uint32_t CLOSE_AFTER_FRAMES = OUTPUT_RATE / 2;
 // shutdown(): a ramp to silence, then enough silence to push it through the queue.
 constexpr uint32_t CUT_RAMP_FRAMES = OUTPUT_RATE / 20;

@@ -23,6 +23,11 @@ class Epub {
     std::optional<float> seriesIndex;
   };
 
+  // How an attempt to make a cover thumb ended. NotNow: it could not be tried
+  // (memory, or a protected book whose key is not here yet), so nothing is
+  // recorded and a later start tries again.
+  enum class ThumbOutcome : uint8_t { Made, NoCover, Failed, NotNow };
+
  private:
   // the ncx file (EPUB 2)
   std::string tocNcxItem;
@@ -50,7 +55,10 @@ class Epub {
   bool parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, bool writeSpineEntries = true,
                        bool metadataOnly = false, ZipFile* sharedZip = nullptr, bool normalizeLookup = false,
                        bool* noCoverPathFound = nullptr);
-  bool generateThumbBmpForCover(int height, const std::string& coverImageHref) const;
+  // acceptBlurred false: a JPEG that would lose its detail is left for a sharper source.
+  bool generateThumbBmpForCover(int height, const std::string& coverImageHref, bool acceptBlurred = true) const;
+  // The thumb from the book's own cover or from the image in its folder.
+  ThumbOutcome makeThumbFromBook(int height);
   bool openProtection();
   bool parseTocNcxFile(ZipFile* sharedZip) const;
   bool parseTocNavFile(ZipFile* sharedZip) const;
@@ -86,6 +94,13 @@ class Epub {
   bool generateThumbBmp(int height) const;
   // Locate the cover without building spine, TOC, or reading caches.
   bool generateThumbBmpFromSource(int height);
+  // The name ending of the tag file beside a thumb made under the present
+  // cover rules. Change it when the rules change, so that thumbs are made again.
+  static constexpr char THUMB_RULES_TAG[] = ".v2";
+  // Whether a thumb file settles the question: an image, or the empty file of
+  // a book with no cover. One left by older cover rules does not: the book is
+  // tried again (two attempts at most), and keeps that thumb if they fail.
+  static bool thumbFileIsFinal(const std::string& path);
   uint8_t* readItemContentsToBytes(const std::string& itemHref, size_t* size = nullptr,
                                    bool trailingNullByte = false) const;
   bool readItemContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize,

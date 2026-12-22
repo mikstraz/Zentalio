@@ -450,21 +450,62 @@ void atom_matrix_row(const AtomMatrix& w, int o, float* __restrict dst, float* s
     }
 }
 
-// c[m][k] = a[m][n] . b[n][k], each output summed in order over n. On device
-// esp-dsp's S3 matrix product: 16 multiply-adds per 21 instructions, for
-// 16-byte aligned arrays and m, n, k multiples of 4.
+// c[m][k] = a[m][n] . b[n][k], each output summed in order over n.
+// CrossPoint: eight running sums stay in registers (four rows of a, two columns
+// of b), so the inner loop reads six values for eight multiply-adds and stores
+// nothing. esp-dsp's matrix product keeps one running sum, so each multiply-add
+// waits for the one before it: on the ESP32-S31, 500 products of 4x64 by 64x32
+// took 485 ms with it and 55 ms with this loop.
 void atom_multiply(const float* a, const float* b, float* c, int m, int n, int k) {
-#if HAS_ESP_DSP
-    if (dspm_mult_f32(a, b, c, m, n, k) == ESP_OK) return;
-#endif
-    // Host: rows of b in turn, so the compiler vectorizes across outputs.
-    for (int i = 0; i < m; ++i) {
-        float* out = c + i * k;
-        std::fill_n(out, k, 0.0f);
-        for (int s = 0; s < n; ++s) {
-            const float value = a[i * n + s];
-            const float* row = b + s * k;
-            for (int j = 0; j < k; ++j) out[j] += value * row[j];
+    int i = 0;
+    for (; i + 4 <= m; i += 4) {
+        const float* a0 = a + i * n;
+        const float* a1 = a0 + n;
+        const float* a2 = a1 + n;
+        const float* a3 = a2 + n;
+        float* c0 = c + i * k;
+        float* c1 = c0 + k;
+        float* c2 = c1 + k;
+        float* c3 = c2 + k;
+        int j = 0;
+        for (; j + 2 <= k; j += 2) {
+            float p0 = 0, p1 = 0, p2 = 0, p3 = 0, q0 = 0, q1 = 0, q2 = 0, q3 = 0;
+            const float* x = b + j;
+            for (int s = 0; s < n; ++s, x += k) {
+                const float x0 = x[0], x1 = x[1];
+                const float w0 = a0[s], w1 = a1[s], w2 = a2[s], w3 = a3[s];
+                p0 += w0 * x0;
+                p1 += w1 * x0;
+                p2 += w2 * x0;
+                p3 += w3 * x0;
+                q0 += w0 * x1;
+                q1 += w1 * x1;
+                q2 += w2 * x1;
+                q3 += w3 * x1;
+            }
+            c0[j] = p0, c1[j] = p1, c2[j] = p2, c3[j] = p3;
+            c0[j + 1] = q0, c1[j + 1] = q1, c2[j + 1] = q2, c3[j + 1] = q3;
+        }
+        for (; j < k; ++j) {
+            float p0 = 0, p1 = 0, p2 = 0, p3 = 0;
+            const float* x = b + j;
+            for (int s = 0; s < n; ++s, x += k) {
+                const float x0 = x[0];
+                p0 += a0[s] * x0;
+                p1 += a1[s] * x0;
+                p2 += a2[s] * x0;
+                p3 += a3[s] * x0;
+            }
+            c0[j] = p0, c1[j] = p1, c2[j] = p2, c3[j] = p3;
+        }
+    }
+    for (; i < m; ++i) {
+        const float* row = a + i * n;
+        for (int j = 0; j < k; ++j) {
+            float sum = 0;
+            const float* x = b + j;
+            for (int s = 0; s < n; ++s, x += k) sum += row[s] * x[0];
+            c[i * k + j] = sum;
         }
     }
 }
@@ -755,8 +796,9 @@ void AtomModel::dump_weights() const {
     for (const auto& entry : weights_) atom_dump("weights/" + entry.first, entry.second);
 }
 
+// CrossPoint: pace added (see atom_model.h).
 AtomFeatures AtomModel::predict(const std::vector<int32_t>& ids, int speaker, int max_frames,
-                               const std::vector<int32_t>* alignment_durations) const {
+                               const std::vector<int32_t>* alignment_durations, float pace) const {
     if (weights_.empty()) throw std::runtime_error("Atom model is not loaded");
     if (ids.size() < 3 || ids.size() > 512 || ids.front() != 0 || ids.back() != 0)
         throw std::invalid_argument("Atom tokens require leading/trailing zero and 1..510 phonemes");
@@ -792,7 +834,7 @@ AtomFeatures AtomModel::predict(const std::vector<int32_t>& ids, int speaker, in
     int frames = 0;
     for (size_t i = 0; i < ids.size(); ++i) {
         duration[i] = std::clamp(duration[i],-4.0f,8.0f);
-        durations[i] = round_even(std::max(1.0f,std::expm1(duration[i])));
+        durations[i] = round_even(std::max(1.0f,std::expm1(duration[i])*pace)); // CrossPoint: pace
         frames += durations[i];
     }
     if (frames > max_frames) throw std::invalid_argument("Atom duration-expanded sequence exceeds max_frames");

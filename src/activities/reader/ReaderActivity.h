@@ -20,6 +20,9 @@ class ReaderActivity : public Activity {
   std::unique_ptr<EndOfBookOptions> endOfBookOptions;
   std::atomic<bool> endOfBookOptionsReady{false};
   ReaderSession readerSession;
+  // Set by renderBook() on the render task when it painted the page that was
+  // already shown; render() then leaves the reading session as it is.
+  bool samePageRepaint = false;
   std::atomic<bool> pageRendered{false};
   bool bookRemembered = false;
   void markPageRendered() { pageRendered.store(true, std::memory_order_release); }

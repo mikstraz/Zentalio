@@ -6,6 +6,7 @@
 #include <Logging.h>
 
 #include "MappedInputManager.h"
+#include "components/BookThumbs.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
@@ -121,6 +122,9 @@ void ClearCacheActivity::clearCache() {
     }
   }
   root.close();
+#if CROSSPOINT_MODERN_THEME
+  bookThumbs::forgetPass();  // the covers went with the caches
+#endif
 
   LOG_DBG("CLEAR_CACHE", "Cache cleared: %d removed, %d failed", clearedCount, failedCount);
 

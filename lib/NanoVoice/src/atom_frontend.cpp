@@ -385,7 +385,9 @@ AtomFrontendResult AtomFrontend::process(const std::string& text) const {
         } else {
             bool spelled=false;
             t.ids=word(t.text,future,&spelled);
-            if(t.ids.empty()) throw std::invalid_argument("cannot pronounce Atom word: "+t.text);
+            // CrossPoint: a token with no pronunciation (a stray digit or symbol
+            // in a book) is left out, so the rest of the sentence is still read.
+            if(t.ids.empty()) { result.skipped_words.push_back(t.text); continue; }
             if(spelled) result.spelled_words.push_back(t.text);
         }
         future=future_context(t.ids,future);
@@ -401,6 +403,7 @@ AtomFrontendResult AtomFrontend::process(const std::string& text) const {
     if(result.tokens.size()<2) throw std::invalid_argument("Atom text has no phonemes");
     result.tokens.push_back(0);
     std::reverse(result.spelled_words.begin(),result.spelled_words.end());
+    std::reverse(result.skipped_words.begin(),result.skipped_words.end());
     return result;
 }
 bool AtomFrontend::abbreviation(std::string_view word) const {

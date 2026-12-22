@@ -137,6 +137,9 @@ static const GfxRenderer::HiResIcon kHiResIcons[] = {
     {icon_reader_more_24_bits, icon_reader_more_72_bits, 24, 72},
     {icon_reader_back_24_bits, icon_reader_back_72_bits, 24, 72},
     {icon_reader_next_24_bits, icon_reader_next_72_bits, 24, 72},
+#if CROSSPOINT_TTS
+    {icon_reader_read_aloud_24_bits, icon_reader_read_aloud_72_bits, 24, 72},
+#endif
     {icon_keyboard_delete_28_bits, icon_keyboard_delete_42_bits, 28, 42},
     {icon_keyboard_shift_24_bits, icon_keyboard_shift_36_bits, 24, 36},
     {kSdkGlobe24Bits, icon_keyboard_globe_36_bits, 24, 36},
