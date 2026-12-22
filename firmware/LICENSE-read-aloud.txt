@@ -4,12 +4,12 @@ Original CrossPoint code uses MIT, except where a file states other terms.
 Third-party code and assets keep their own licenses.
 The combined firmware executable uses GPLv3 because it includes wolfSSL.
 
-Firmware source revision: 8a120893d104c24030d3fad3c428c6bfc4cd74d5
+Firmware source revision: fab1e553e9af797cf023ba59f20254371e3c3bee
 Notice collection environment: metalio_eink4_plus_tts
-Source archive: https://github.com/mikstraz/Zentalio/archive/8a120893d104c24030d3fad3c428c6bfc4cd74d5.tar.gz
-Source and patches: https://github.com/mikstraz/Zentalio/tree/8a120893d104c24030d3fad3c428c6bfc4cd74d5
+Source archive: https://github.com/mikstraz/Zentalio/archive/fab1e553e9af797cf023ba59f20254371e3c3bee.tar.gz
+Source and patches: https://github.com/mikstraz/Zentalio/tree/fab1e553e9af797cf023ba59f20254371e3c3bee
 SDK source: https://github.com/mikstraz/freeink-sdk/tree/2a0483f1a239416ea3cf569897afaf28690da996
-Build instructions: https://github.com/mikstraz/Zentalio/blob/8a120893d104c24030d3fad3c428c6bfc4cd74d5/licenses/README.md
+Build instructions: https://github.com/mikstraz/Zentalio/blob/fab1e553e9af797cf023ba59f20254371e3c3bee/licenses/README.md
 
 GitHub's source archive omits SDK contents and downloaded libraries.
 Use the SDK revision and library source packages listed in this file.
@@ -2079,7 +2079,7 @@ The `scripts/` directory contains CrossPoint's changes to those dependencies.
 | ESP-IDF | Apache-2.0 and separate terms for some components. |
 | GCC runtime libraries | Their source grants include the GCC Runtime Library Exception. |
 | Copied utilities, browser code, and Unicode data | `borrowed-code.txt`. |
-| Built-in fonts and SD card fonts | `fonts.txt`. |
+| Built-in fonts, SD card fonts, and the chess piece shapes | `fonts.txt`. |
 | Hyphenation data | `hyphenation.txt`. |
 | Read aloud: NanoVoice.cpp, ggml, Inflect Atom voice model and lexicon | Apache-2.0 and MIT, in `read-aloud.txt`. Only in `metalio_eink4_plus_tts` builds. |
 | Lucide and Feather icons | `freeink-sdk/libs/assets/Icons/lucide/LICENSE`. |
@@ -2518,7 +2518,8 @@ licenses/fonts.txt
 
 CrossPoint font licenses and copyright notices
 
-These notices cover the built-in fonts and the SD card font catalog.
+These notices cover the built-in fonts, the SD card font catalog, and the
+chess piece images drawn from a font.
 Each font keeps its own license, including converted copies and subsets.
 Keep the applicable notices with copies that you distribute.
 
@@ -3012,6 +3013,22 @@ Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is also available with a FAQ at:
 http://scripts.sil.org/OFL
+
+Full terms: see the shared OFL 1.1 section at the end of this file.
+
+========================================================================
+Noto Sans Symbols 2 (chess piece shapes)
+Source: https://github.com/notofonts/symbols (NotoSansSymbols2-Regular.ttf, version 2.008)
+========================================================================
+
+scripts/gen_chess_pieces.py draws the twelve chess symbols of this font into
+src/images/ChessPieces.h. The font file is not part of the firmware.
+
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is available with a FAQ at:
+https://scripts.sil.org/OFL
 
 Full terms: see the shared OFL 1.1 section at the end of this file.
 

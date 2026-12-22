@@ -1,6 +1,6 @@
 {
   "name": "Zentalio",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "device": "Metalio E-Ink 4 Plus",
   "chip": "ESP32-S31",
   "builds": [
@@ -9,43 +9,43 @@
       "title": "With read aloud",
       "description": "Two natural voices that read your book aloud, with no connection. Later updates are installed from this page.",
       "recommended": true,
-      "version": "2.1.0",
-      "built": "2026-12-22T05:53:26Z",
+      "version": "2.1.1",
+      "built": "2026-12-22T07:09:34Z",
       "parts": [
         {
           "name": "bootloader",
           "offset": 8192,
           "size": 19472,
-          "file": "zentalio-2.1.0-read-aloud-factory.bin",
+          "file": "zentalio-2.1.1-read-aloud-factory.bin",
           "sha256": "d8ae7e2c29383e93f4abaccd3e3b441634d1cd24e3a442e03a713d6d87f66178"
         },
         {
           "name": "partition-table",
           "offset": 32768,
           "size": 4096,
-          "file": "zentalio-2.1.0-read-aloud-factory.bin",
+          "file": "zentalio-2.1.1-read-aloud-factory.bin",
           "sha256": "c4c349c88003dddd80a6e28acc7edf642086fa148cc590c634a300bc749a917e"
         },
         {
           "name": "app0",
           "offset": 65536,
-          "size": 7070160,
-          "file": "zentalio-2.1.0-read-aloud-factory.bin",
-          "sha256": "323e77bbabd3ff90abdac42d4836bed9a94300a322c2b1481045e4263df2e004"
+          "size": 7099472,
+          "file": "zentalio-2.1.1-read-aloud-factory.bin",
+          "sha256": "b4f3f69112fe6869b39d1924aad185b36328e20a948dbe2624c7db8efcc69127"
         },
         {
           "name": "voice",
           "offset": 7667712,
           "size": 8504431,
-          "file": "zentalio-2.1.0-read-aloud-factory.bin",
+          "file": "zentalio-2.1.1-read-aloud-factory.bin",
           "sha256": "252ac828d5a222b8986598926056a9f9b136f74178dd2050109c15ed0d119b92"
         }
       ],
-      "totalBytes": 15598159,
+      "totalBytes": 15627471,
       "factory": {
-        "file": "zentalio-2.1.0-read-aloud-factory.bin",
+        "file": "zentalio-2.1.1-read-aloud-factory.bin",
         "size": 16172143,
-        "sha256": "030144269855868b837a21e0b08db4d20c529917d41688ffd9ecd1b853f3acf1"
+        "sha256": "9ce3d5da2b1ef7cc55f9a97049067cbd2f324e1b5e664d40e243a9bb573dd081"
       }
     },
     {
@@ -53,43 +53,43 @@
       "title": "Without read aloud",
       "description": "Everything except the voices and the meditation timer's sound. It can update itself over Wi-Fi.",
       "recommended": false,
-      "version": "2.1.0",
-      "built": "2026-12-22T05:29:09Z",
+      "version": "2.1.1",
+      "built": "2026-12-22T07:11:01Z",
       "parts": [
         {
           "name": "bootloader",
           "offset": 8192,
           "size": 19472,
-          "file": "zentalio-2.1.0-standard-factory.bin",
+          "file": "zentalio-2.1.1-standard-factory.bin",
           "sha256": "d8ae7e2c29383e93f4abaccd3e3b441634d1cd24e3a442e03a713d6d87f66178"
         },
         {
           "name": "partition-table",
           "offset": 32768,
           "size": 4096,
-          "file": "zentalio-2.1.0-standard-factory.bin",
+          "file": "zentalio-2.1.1-standard-factory.bin",
           "sha256": "25ae0122f2805f996817be4b81dda88c81701a63f25fb31175ea35ec56f3e10f"
         },
         {
           "name": "otadata",
           "offset": 57344,
           "size": 8192,
-          "file": "zentalio-2.1.0-standard-factory.bin",
+          "file": "zentalio-2.1.1-standard-factory.bin",
           "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
         },
         {
           "name": "app0",
           "offset": 65536,
-          "size": 6494096,
-          "file": "zentalio-2.1.0-standard-factory.bin",
-          "sha256": "5e73854368ac7ce3674f6db4e282ea3afd023885a7cb267ab818290c5385a4b2"
+          "size": 6523152,
+          "file": "zentalio-2.1.1-standard-factory.bin",
+          "sha256": "af04e7a39844d8cb46eace6ffa6bbd276de472c59c098ce4a966585c2f9b171f"
         }
       ],
-      "totalBytes": 6525856,
+      "totalBytes": 6554912,
       "factory": {
-        "file": "zentalio-2.1.0-standard-factory.bin",
-        "size": 6559632,
-        "sha256": "f5d92f7bfb89fef3c229403328ead6ae3071f2cdc2c9aa16e067ad658d9708e8"
+        "file": "zentalio-2.1.1-standard-factory.bin",
+        "size": 6588688,
+        "sha256": "9045dc3db96de8867e5810b23d566e9f4dc73eaa7c3248dba9c26e40cbcdaf19"
       }
     }
   ]
