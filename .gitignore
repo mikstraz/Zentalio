@@ -36,3 +36,5 @@ lib/EpdFont/scripts/output/
 sdkconfig.sticky
 sdkconfig.x4pro
 flake.*
+# Web installer images: made by scripts/make_flasher_bundle.py, published on gh-pages.
+/flasher/firmware/
