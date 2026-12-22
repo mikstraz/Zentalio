@@ -47,7 +47,9 @@ a browser.
 ## How it writes
 
 1. The browser lists USB device `303A:1001`, the chip's own USB Serial/JTAG port.
-   That port resets the chip into download mode by itself.
+   That port resets the chip into download mode by itself. A page sees the port
+   only after the user has chosen it once. From then on the page shows the
+   reader as connected, and follows it when it is unplugged or plugged in.
 2. esptool-js identifies the chip. Anything but an ESP32-S31 is refused before a
    single byte is written.
 3. Each part is written compressed, and the flash is then checked against the

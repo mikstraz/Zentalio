@@ -32,6 +32,12 @@
         <p>Turn the reader on; the cable alone does not wake it. Connect it to this computer with a USB-C cable
           that carries data, and close the USB Drive screen if it is open.</p>
         <p>Use Chrome or Edge on a computer. Phones and other browsers cannot reach the device.</p>
+
+        <div class="reader" id="reader" data-state="none" hidden>
+          <p class="reader-state" id="reader-state" role="status"></p>
+          <button class="button button-outline" id="connect-button" type="button">Connect</button>
+          <button class="link" id="change-button" type="button" hidden>Choose another</button>
+        </div>
       </div>
     </li>
 

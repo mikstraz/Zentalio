@@ -258,6 +258,58 @@ p {
   width: 1.75rem;
 }
 
+/* ---- Reader connection --------------------------------------------------- */
+
+.reader {
+  margin-top: 1.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+}
+
+.reader-state {
+  flex: 1 1 100%;
+  margin: 0;
+  padding-left: 1.6rem;
+  position: relative;
+  color: var(--ink-soft);
+}
+
+/* An empty circle while there is no reader, the seal once there is one. */
+.reader-state::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: 50%;
+  transition: background 0.3s, border-color 0.3s, transform 0.3s;
+}
+
+.reader[data-state="connected"] .reader-state {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.reader[data-state="connected"] .reader-state::before {
+  background: var(--seal);
+  border-color: var(--seal);
+  transform: scale(1.15);
+}
+
+.reader .link {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.reader .link:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 /* ---- Firmware choices ---------------------------------------------------- */
 
 .choices {
@@ -375,6 +427,18 @@ p {
 .button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* The quieter button of the Connect step. */
+.button-outline {
+  background: transparent;
+  color: var(--ink);
+  padding: 0.7rem 1.9rem;
+}
+
+.button-outline:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .link {
