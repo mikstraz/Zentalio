@@ -10,12 +10,13 @@
 #include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
 #include <Memory.h>
-#include <Txt.h>
 #include <Utf8.h>
 #include <Xtc.h>
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <string>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -24,9 +25,17 @@
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
+#include "components/BookThumbs.h"
 #include "components/UITheme.h"
+#if CROSSPOINT_MODERN_THEME
+#include "activities/meditation/MeditationActivity.h"
+#include "components/themes/modern/ModernMeditate.h"
+#endif
 #include "fontIds.h"
 #include "util/BookProgress.h"
+#if CROSSPOINT_TTS
+#include "tts/ReadAloud.h"
+#endif
 
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
@@ -99,97 +108,32 @@ void HomeActivity::fillCoverGridFromLibrary() {
   }
 }
 
-// Books whose cover could not be made this boot; not tried again on every
-// return to Home.
-static std::vector<std::string> gridCoverFailures;
-
-static bool gridCoverFailed(const std::string& path) {
-  return std::find(gridCoverFailures.begin(), gridCoverFailures.end(), path) != gridCoverFailures.end();
-}
-
 void HomeActivity::resolveGridCoverPaths() {
   for (auto& book : recentBooks) {
-    if (gridCoverFailed(book.path)) {
+    if (bookThumbs::failed(book.path)) {
       book.coverBmpPath.clear();
       continue;
     }
-    if (!book.coverBmpPath.empty()) continue;
-    // Constructors only derive cache paths; no metadata parsing or image generation.
-    // Keep these large objects off the task stack and release each before the next book.
-    if (FsHelpers::hasReflowableBookExtension(book.path)) {
-      auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
-      if (!epub) {
-        LOG_ERR("HOME", "OOM: EPUB thumbnail path");
-        continue;
-      }
-      book.coverBmpPath = epub->getThumbBmpPath();
-    } else if (FsHelpers::hasXtcExtension(book.path)) {
-      auto xtc = makeUniqueNoThrow<Xtc>(book.path, "/.crosspoint");
-      if (!xtc) {
-        LOG_ERR("HOME", "OOM: XTC thumbnail path");
-        continue;
-      }
-      book.coverBmpPath = xtc->getThumbBmpPath();
-    }
+    bookThumbs::resolvePath(book);
   }
 }
 
 void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect) {
-  if (gridCoverFailed(book.path)) {
-    book.coverBmpPath.clear();
-    return;
-  }
-  if (!book.coverBmpPath.empty() && Storage.exists(UITheme::getCoverThumbPath(book.coverBmpPath, height).c_str()))
-    return;
-
-  const auto showLoadingOnce = [&] {
-    if (showingLoading) return;
-    showingLoading = true;
-    popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-    GUI.fillPopupProgress(renderer, popupRect, 0);
-  };
-
-  // Only one parser lives at a time; EPUB/XTC objects exceed the stack budget.
-  if (FsHelpers::hasReflowableBookExtension(book.path)) {
-    auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
-    if (!epub) {
-      LOG_ERR("HOME", "OOM: cover EPUB");
-      return;
-    }
-    book.coverBmpPath = epub->getThumbBmpPath();
-    const auto thumbPath = epub->getThumbBmpPath(UITheme::coverThumbPixels(height));
-    if (Storage.exists(thumbPath.c_str())) return;
-
-    const bool isTextBook = Txt::isTxtOrMd(book.path);
-    const auto companionCover = isTextBook ? Txt::findCompanionCoverImage(book.path) : std::string();
-    if (isTextBook && companionCover.empty()) {
-      gridCoverFailures.push_back(book.path);
-      book.coverBmpPath.clear();
-      return;
-    }
-
-    showLoadingOnce();
-    if (isTextBook) {
-      epub->setupCacheDir();
-      if (Txt::convertCoverImageToBmp(companionCover, thumbPath, UITheme::coverThumbPixels(height))) return;
-    } else if (epub->generateThumbBmpFromSource(UITheme::coverThumbPixels(height))) {
-      return;
-    }
-  } else if (FsHelpers::hasXtcExtension(book.path)) {
-    auto xtc = makeUniqueNoThrow<Xtc>(book.path, "/.crosspoint");
-    if (!xtc) {
-      LOG_ERR("HOME", "OOM: cover XTC");
-      return;
-    }
-    book.coverBmpPath = xtc->getThumbBmpPath();
-    if (Storage.exists(xtc->getThumbBmpPath(UITheme::coverThumbPixels(height)).c_str())) return;
-    if (xtc->load()) {
-      showLoadingOnce();
-      if (xtc->generateThumbBmp(UITheme::coverThumbPixels(height))) return;
-    }
-  }
-  gridCoverFailures.push_back(book.path);
-  book.coverBmpPath.clear();
+  struct Progress {
+    GfxRenderer& renderer;
+    bool& showingLoading;
+    Rect& popupRect;
+  } progress{renderer, showingLoading, popupRect};
+  bookThumbs::ensure(
+      book, height,
+      [](void* user) {
+        auto& p = *static_cast<Progress*>(user);
+        if (p.showingLoading) return;
+        p.showingLoading = true;
+        p.popupRect = GUI.drawPopup(p.renderer, tr(STR_LOADING_POPUP));
+        GUI.fillPopupProgress(p.renderer, p.popupRect, 0);
+      },
+      &progress);
 }
 
 bool HomeActivity::loadRecentCovers(int coverHeight) {
@@ -274,6 +218,28 @@ void HomeActivity::onEnter() {
   hasPlugins = SETTINGS.pluginsEnabled != 0;
 
   const auto& metrics = UITheme::getInstance().getMetrics();
+#if CROSSPOINT_TTS
+  tts::readAloud.takeStartOnOpen();  // a request the last book could not use
+#endif
+#if CROSSPOINT_MODERN_THEME
+  if (UITheme::hasModernHome() && ModernHomeUi::fits(renderer)) {
+    // Screen-lifetime page state, statistics and highlight text exceed the stack budget.
+    modernUi = makeUniqueNoThrow<ModernHomeUi>(renderer);
+    if (!modernUi) LOG_ERR("HOME", "OOM: modern home; using standard home");
+  }
+  if (modernUi) {
+    // The newest book is the one to continue; the others add highlights.
+    loadRecentBooks(5);
+    hasContinueReading = !recentBooks.empty();
+    continueReadingProgress = hasContinueReading ? loadBookProgress(recentBooks.front().path) : -1;
+    {
+      RenderLock lock;
+      modernUi->refresh(recentBooks);
+    }
+    requestUpdate();
+    return;
+  }
+#endif
   if (UITheme::getInstance().hasCoverGridHome()) {
     // Screen-lifetime interaction tables and component properties exceed the stack budget.
     coverGridUi = makeUniqueNoThrow<CoverGridHomeUi>(renderer);
@@ -306,6 +272,9 @@ void HomeActivity::onExit() {
   Activity::onExit();
 
   coverGridUi.reset();
+#if CROSSPOINT_MODERN_THEME
+  modernUi.reset();
+#endif
 
   // Free the stored cover buffer if any
   freeCoverBuffer();
@@ -349,6 +318,12 @@ void HomeActivity::freeCoverBuffer() {
 }
 
 void HomeActivity::loop() {
+#if CROSSPOINT_MODERN_THEME
+  if (modernUi) {
+    loopModern();
+    return;
+  }
+#endif
   const int menuCount = getMenuItemCount();
   const auto& metrics = UITheme::getInstance().getMetrics();
 
@@ -514,6 +489,12 @@ void HomeActivity::render(RenderLock&&) {
   const Rect content = UITheme::getInstance().getContentArea(renderer);
 
   renderer.clearScreen();
+#if CROSSPOINT_MODERN_THEME
+  if (modernUi) {
+    renderModern();
+    return;
+  }
+#endif
   if (coverGridUi) {
     const auto drawGrid = [&] {
       renderer.clearScreen();
@@ -626,6 +607,117 @@ void HomeActivity::render(RenderLock&&) {
     loadRecentCovers(themeThumbHeight > 0 ? themeThumbHeight : metrics.homeCoverHeight);
   }
 }
+
+#if CROSSPOINT_MODERN_THEME
+void HomeActivity::loopModern() {
+  ModernHomeUi::Action action;
+  bool redraw = false;
+  std::string bookPath;
+  // Input edges last one frame, so a frame with input waits for the lock (render()
+  // can hold it for seconds while it makes a cover thumb); idle frames never block.
+  if (!modernUi->hasWork(mappedInput)) return;
+  {
+    RenderLock lock;
+    const RecentBook* book = recentBooks.empty() ? nullptr : &recentBooks.front();
+    if (book) bookPath = book->path;
+    if (modernUi->refreshIfStale(recentBooks)) redraw = true;
+    bool inputRedraw = false;
+    action = modernUi->handleInput(mappedInput, book, inputRedraw);
+    redraw = redraw || inputRedraw;
+    if (action == ModernHomeUi::Action::OpenHighlightBook) bookPath = modernUi->highlightBookPath();
+  }
+  if (redraw) requestUpdate();
+  switch (action) {
+    case ModernHomeUi::Action::OpenBook:
+    case ModernHomeUi::Action::OpenHighlightBook:
+      if (!bookPath.empty()) onRecentBookSelected(bookPath);
+      break;
+    case ModernHomeUi::Action::ReadAloud:
+      if (!bookPath.empty()) {
+#if CROSSPOINT_TTS
+        tts::readAloud.requestStartOnOpen();
+#endif
+        onRecentBookSelected(bookPath);
+      }
+      break;
+    case ModernHomeUi::Action::Library:
+      onLibraryOpen();
+      break;
+    case ModernHomeUi::Action::Files:
+      onFileBrowserOpen();
+      break;
+    case ModernHomeUi::Action::Transfer:
+      onFileTransferOpen();
+      break;
+    case ModernHomeUi::Action::Slot:
+      if (slotItem() == HomeMenuItem::PLUGINS) {
+        onPluginsOpen();
+      } else if (slotItem() == HomeMenuItem::OPDS_BROWSER) {
+        onOpdsBrowserOpen();
+      }
+      break;
+    case ModernHomeUi::Action::Settings:
+      onSettingsOpen();
+      break;
+    case ModernHomeUi::Action::EditGoals:
+      // The yearly book goal and the weekly reading goal are Display settings.
+      activityManager.goToSettings(SettingsSection::Display);
+      break;
+    case ModernHomeUi::Action::Meditate:
+      // Keep the page's choices, then run the timer over Home; back here, the page
+      // shows the new streak.
+      APP_STATE.saveToFile();
+      if (auto timer = makeUniqueNoThrow<MeditationActivity>(
+              renderer, mappedInput, modernMeditate::validLength(APP_STATE.meditationMinutes),
+              APP_STATE.meditationSound, APP_STATE.meditationIntervalBell)) {
+        startActivityForResult(std::move(timer), [this](const ActivityResult&) {
+          RenderLock lock;
+          modernUi->refresh(recentBooks);
+        });
+      } else {
+        LOG_ERR("HOME", "OOM: meditation timer");
+      }
+      break;
+    case ModernHomeUi::Action::None:
+      break;
+  }
+}
+
+void HomeActivity::renderModern() {
+  const RecentBook* book = recentBooks.empty() ? nullptr : &recentBooks.front();
+  modernUi->render(book, continueReadingProgress);
+  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  firstRenderDone = true;
+  // A missing cover thumb is made after the first paint; loadRecentCovers asks for a redraw.
+  if (!recentsLoaded && !recentsLoading && book) {
+    // Only the shown book needs a thumb; the others are kept for highlights.
+    std::vector<RecentBook> others(std::make_move_iterator(recentBooks.begin() + 1),
+                                   std::make_move_iterator(recentBooks.end()));
+    recentBooks.resize(1);
+    loadRecentCovers(ModernHomeUi::COVER_THUMB_HEIGHT);
+    recentBooks.insert(recentBooks.end(), std::make_move_iterator(others.begin()),
+                       std::make_move_iterator(others.end()));
+  }
+  loadHighlightCover();
+}
+
+// The highlight card shows a small cover of its book. A missing thumb is made after
+// the Highlights page paints, as the main cover is; a book with no cover keeps its initial.
+void HomeActivity::loadHighlightCover() {
+  if (!modernUi->showsHighlight()) return;
+  const std::string& path = modernUi->highlightBookPath();
+  const auto found = std::find_if(recentBooks.begin(), recentBooks.end(),
+                                  [&](const RecentBook& candidate) { return candidate.path == path; });
+  if (found == recentBooks.end()) return;
+  // A copy: a failed small thumb must not clear the path the main cover uses.
+  RecentBook book = *found;
+  bool showingLoading = false;
+  Rect popupRect;
+  loadGridCover(book, ModernHomeUi::HIGHLIGHT_THUMB_HEIGHT, showingLoading, popupRect);
+  // showingLoading: a thumb was made (or tried) behind a popup that the redraw clears.
+  if (modernUi->setHighlightCover(book.coverBmpPath) || showingLoading) requestUpdate();
+}
+#endif
 
 void HomeActivity::onRecentBookSelected(const std::string& path) { activityManager.goToReader(path); }
 

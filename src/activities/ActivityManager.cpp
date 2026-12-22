@@ -10,20 +10,28 @@
 #include <VectorFontSupport.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "Activity.h"
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
+#include "SilentRestart.h"
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
 #include "browser/OpdsBookBrowserActivity.h"
 #include "components/HeaderBackTapTarget.h"
+#include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#if CROSSPOINT_MODERN_THEME
+#include "components/themes/modern/ModernDraw.h"
+#include "components/themes/modern/ModernTabBar.h"
+#endif
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
+#include "library/LibraryCoversActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -37,6 +45,66 @@
 #include "util/FullScreenMessageActivity.h"
 
 static portMUX_TYPE activityManagerSpinlock = portMUX_INITIALIZER_UNLOCKED;
+
+#if CROSSPOINT_MODERN_THEME
+namespace {
+// The Zentalio tab bar's tab for the named screen; None for a screen without the bar.
+// Home and the cover Library draw the bar themselves; the others get it through the
+// theme, in the strip their layout keeps free for button hints.
+modernTabBar::Tab tabFor(const std::string& name) {
+  using Tab = modernTabBar::Tab;
+  if (name == "LibraryCovers" || name == "Library") return Tab::Library;
+  if (name == "FileBrowser") return Tab::Files;
+  if (name == "CrossPointWebServer" || name == "NetworkModeSelection") return Tab::Transfer;
+  if (name == "PluginCatalog" || name == "OpdsBookBrowser" || name == "OpdsServerList") return Tab::Extra;
+  if (name == "SettingsList" || name == "Settings") return Tab::Settings;
+  return Tab::None;
+}
+
+RestartLanding landingFor(const modernTabBar::Tab tab) {
+  using Tab = modernTabBar::Tab;
+  switch (tab) {
+    case Tab::Library:
+      return RestartLanding::Library;
+    case Tab::Files:
+      return RestartLanding::Files;
+    case Tab::Transfer:
+      return RestartLanding::Transfer;
+    case Tab::Extra:
+      return RestartLanding::Extra;
+    case Tab::Settings:
+      return RestartLanding::Settings;
+    default:
+      return RestartLanding::Home;
+  }
+}
+
+// The optional tab follows the settings, as Home's menu does. True when it changed.
+bool syncExtraTab() {
+  using Extra = modernTabBar::Extra;
+  const Extra extra = SETTINGS.pluginsEnabled != 0 ? Extra::Plugins
+                      : OPDS_STORE.hasServers()    ? Extra::Opds
+                                                   : Extra::None;
+  if (extra == modernTabBar::extra()) return false;
+  modernTabBar::setExtra(extra);
+  return true;
+}
+}  // namespace
+
+void ActivityManager::syncTabBar() {
+  using Tab = modernTabBar::Tab;
+  syncExtraTab();
+  // The screen on top decides whether the bar shows. The first screen of the stack
+  // decides the tab: the OPDS server list and the file picker also open from Settings.
+  Tab tab = Tab::None;
+  if (currentActivity && modernDraw::fits(renderer) && tabFor(currentActivity->name) != Tab::None) {
+    tab = tabFor(stackActivities.empty() ? currentActivity->name : stackActivities.front()->name);
+  }
+  modernTabBar::setCurrent(tab);
+  // The theme metrics change with the bar, and the render task reads them.
+  UITheme::getInstance().getMetrics();
+}
+#endif
 
 ActivityManager::ActivityManager(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : renderer(renderer), mappedInput(mappedInput), renderingMutex(xSemaphoreCreateMutex()) {
@@ -152,9 +220,10 @@ void ActivityManager::loop() {
     // panels' etched glass makes unreliable). The reader keeps its clean page
     // (no status bar there to tap). Touch boards only, like the swipe itself.
     bool statusBarTap = false;
-    if (mappedInput.hasTouch() && (currentActivity->name == "Home" || currentActivity->name == "FileBrowser" ||
-                                   currentActivity->name == "Settings" || currentActivity->name == "SettingsList" ||
-                                   currentActivity->name == "NetworkModeSelection")) {
+    if (mappedInput.hasTouch() &&
+        (currentActivity->name == "Home" || currentActivity->name == "FileBrowser" ||
+         currentActivity->name == "Settings" || currentActivity->name == "SettingsList" ||
+         currentActivity->name == "NetworkModeSelection" || currentActivity->name == "LibraryCovers")) {
       int tx = 0;
       int ty = 0;
       // The header back button shares this band; its taps stay Back.
@@ -167,8 +236,66 @@ void ActivityManager::loop() {
       return;
     }
 
+#if CROSSPOINT_MODERN_THEME
+    // Taps on the Modern tab bar. Home routes its own; a tap on the current tab
+    // leaves a screen opened from Settings or the Library for that tab's first screen.
+    if (const auto currentTab = modernTabBar::current();
+        currentTab != modernTabBar::Tab::None && mappedInput.hasTouch() && UITheme::hasModernHome()) {
+      using Tab = modernTabBar::Tab;
+      int tx = 0;
+      int ty = 0;
+      if (mappedInput.wasScreenTapped(tx, ty)) {
+        // Taps arrive in logical units; the bar is laid out in panel pixels.
+        const float scale = GfxRenderer::uiScale();
+        const Tab tab = modernTabBar::hit(static_cast<int>(lroundf(static_cast<float>(tx) * scale)),
+                                          static_cast<int>(lroundf(static_cast<float>(ty) * scale)));
+        if (tab != Tab::None) {
+          const bool toFirstScreen = !stackActivities.empty() && (tab == Tab::Settings || tab == Tab::Library);
+          if (tab != currentTab || toFirstScreen) {
+            haptic_feedback::touchAction();
+            // A Wi-Fi screen restarts the reader when it is left: land on this tab.
+            setSilentRestartLanding(landingFor(tab));
+            switch (tab) {
+              case Tab::Home:
+                goHome();
+                break;
+              case Tab::Library:
+                goToLibrary();
+                break;
+              case Tab::Files:
+                goToFileBrowser();
+                break;
+              case Tab::Transfer:
+                goToFileTransfer();
+                break;
+              case Tab::Extra:
+                if (modernTabBar::extra() == modernTabBar::Extra::Plugins) {
+                  goToPlugins();
+                } else {
+                  goToBrowser();
+                }
+                break;
+              case Tab::Settings:
+                goToSettings();
+                break;
+              case Tab::None:
+                break;
+            }
+          }
+          return;
+        }
+      }
+    }
+#endif
+
     // Note: do not hold a lock here, the loop() method must be responsible for acquire one if needed
     currentActivity->loop();
+
+#if CROSSPOINT_MODERN_THEME
+    // A screen with the bar can change the optional tab (plugins on or off, the last
+    // OPDS server removed): keep the bar in step.
+    if (syncExtraTab() && modernTabBar::current() != modernTabBar::Tab::None) requestUpdate();
+#endif
   }
 
   while (pendingAction != PendingAction::None) {
@@ -179,7 +306,13 @@ void ActivityManager::loop() {
       return;
     }
     if (pendingAction == PendingAction::Pop) {
+#if CROSSPOINT_MODERN_THEME
+      changeWaiting.store(true);
+#endif
       RenderLock lock;
+#if CROSSPOINT_MODERN_THEME
+      changeWaiting.store(false);
+#endif
 
       if (!currentActivity) {
         // Should never happen in practice
@@ -206,6 +339,9 @@ void ActivityManager::loop() {
       } else {
         currentActivity = std::move(stackActivities.back());
         stackActivities.pop_back();
+#if CROSSPOINT_MODERN_THEME
+        syncTabBar();
+#endif
         LOG_DBG("ACT", "Popped from activity stack, new size = %zu", stackActivities.size());
         // Handle result if necessary
         if (currentActivity->resultHandler) {
@@ -229,7 +365,13 @@ void ActivityManager::loop() {
 
     } else if (pendingActivity) {
       // Current activity has requested a new activity to be launched
+#if CROSSPOINT_MODERN_THEME
+      changeWaiting.store(true);
+#endif
       RenderLock lock;
+#if CROSSPOINT_MODERN_THEME
+      changeWaiting.store(false);
+#endif
 
       if (pendingAction == PendingAction::Replace || pendingAction == PendingAction::ReplaceForSleep) {
         // Destroy the current activity
@@ -251,6 +393,9 @@ void ActivityManager::loop() {
       ++screenVisit;
       pendingAction = PendingAction::None;
       currentActivity = std::move(pendingActivity);
+#if CROSSPOINT_MODERN_THEME
+      syncTabBar();
+#endif
 
       lock.unlock();  // onEnter may acquire its own lock
       currentActivity->onEnter();
@@ -259,6 +404,11 @@ void ActivityManager::loop() {
       continue;
     }
   }
+
+#if CROSSPOINT_MODERN_THEME
+  // The screen change is done: a later restart lands on Home again.
+  setSilentRestartLanding(RestartLanding::Home);
+#endif
 
   if (requestedUpdate.exchange(false)) {
     // Using direct notification to signal the render task to update
@@ -292,6 +442,9 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
     // No current activity, safe to launch immediately
     mappedInput.discardBufferedTouch();
     currentActivity = std::move(newActivity);
+#if CROSSPOINT_MODERN_THEME
+    syncTabBar();
+#endif
     currentActivity->onEnter();
   }
 }
@@ -328,6 +481,17 @@ void ActivityManager::goToFileBrowser(std::string path) {
 }
 
 void ActivityManager::goToLibrary() {
+#if CROSSPOINT_MODERN_THEME
+  // The Modern theme opens on covers; its list button leads to this list.
+  if (UITheme::hasModernHome() && modernDraw::fits(renderer)) {
+    auto covers = makeUniqueNoThrow<LibraryCoversActivity>(renderer, mappedInput);
+    if (covers) {
+      replaceActivity(std::move(covers));
+      return;
+    }
+    LOG_ERR("ACT", "OOM: cover library; using the list");
+  }
+#endif
   auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
   if (!activity) {
     LOG_ERR("ACT", "OOM: library activity");

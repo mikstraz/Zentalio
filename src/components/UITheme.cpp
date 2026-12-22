@@ -18,6 +18,10 @@
 #include "components/themes/BaseTheme.h"
 #include "components/themes/lyra/Lyra3CoversTheme.h"
 #include "components/themes/lyra/LyraTheme.h"
+#if CROSSPOINT_MODERN_THEME
+#include "components/themes/modern/ModernTabBar.h"
+#include "components/themes/modern/ModernTheme.h"
+#endif
 #include "components/themes/roundedraff/RoundedRaffTheme.h"
 
 UITheme UITheme::instance;
@@ -36,10 +40,17 @@ bool UITheme::supportsCoverGrid() { return HalMemory::getPsramHeap().totalBytes 
 
 bool UITheme::hasCoverGridHome() { return SETTINGS.uiTheme == CrossPointSettings::COVER_GRID && supportsCoverGrid(); }
 
+bool UITheme::hasModernHome() {
+  return CROSSPOINT_MODERN_THEME && SETTINGS.uiTheme == CrossPointSettings::MODERN && supportsCoverGrid();
+}
+
 void UITheme::drawCoverGridHome(CoverGridHomeUi& home) { home.renderUi(); }
 
 void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
   if (type == CrossPointSettings::COVER_GRID && !supportsCoverGrid()) type = CrossPointSettings::LYRA;
+  if (type == CrossPointSettings::MODERN && (!CROSSPOINT_MODERN_THEME || !supportsCoverGrid())) {
+    type = CrossPointSettings::LYRA;
+  }
 
   switch (type) {
     case CrossPointSettings::UI_THEME::CLASSIC:
@@ -48,6 +59,9 @@ void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
       currentMetrics = &BaseMetrics::values;
       break;
     case CrossPointSettings::UI_THEME::COVER_GRID:
+#if !CROSSPOINT_MODERN_THEME
+    case CrossPointSettings::UI_THEME::MODERN:  // not built: remapped to Lyra above
+#endif
     case CrossPointSettings::UI_THEME::LYRA: {
       // The cover home owns its screen-lifetime UI state; other screens retain Lyra styling.
       auto theme = makeUniqueNoThrow<LyraTheme>();
@@ -60,6 +74,19 @@ void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
       LOG_DBG("UI", "Using Lyra theme");
       break;
     }
+#if CROSSPOINT_MODERN_THEME
+    case CrossPointSettings::UI_THEME::MODERN: {
+      auto theme = makeUniqueNoThrow<ModernTheme>();
+      if (!theme) {
+        LOG_ERR("UI", "OOM: Modern theme");
+        return;
+      }
+      currentTheme = std::move(theme);
+      currentMetrics = &ModernMetrics::values;
+      LOG_DBG("UI", "Using Modern theme");
+      break;
+    }
+#endif
     case CrossPointSettings::UI_THEME::ROUNDEDRAFF:
       LOG_DBG("UI", "Using RoundedRaff theme");
       currentTheme = std::make_unique<RoundedRaffTheme>();
@@ -79,12 +106,22 @@ const ThemeMetrics& UITheme::getMetrics() const {
   // static construction, so the cached copy is refreshed when the flag differs
   // instead of copying the struct per call.
   const bool hintsHidden = BaseTheme::buttonHintsHidden();
-  if (!metricsValid || hintsHidden != metricsForHiddenHints) {
-    adjustedMetrics = *currentMetrics;
+#if CROSSPOINT_MODERN_THEME
+  // The Modern tab bar sits where the hints would be, so screens keep that strip free.
+  const bool tabBar = currentMetrics == &ModernMetrics::values && modernTabBar::current() != modernTabBar::Tab::None;
+  const int hiddenHintsHeight = tabBar ? modernTabBar::RESERVED : 0;
+#else
+  constexpr int hiddenHintsHeight = 0;
+#endif
+  if (!metricsValid || hintsHidden != metricsForHiddenHints || hiddenHintsHeight != metricsHiddenHintsHeight) {
+    // Build the copy first: the render task may read adjustedMetrics meanwhile.
+    ThemeMetrics fresh = *currentMetrics;
     if (hintsHidden) {
-      adjustedMetrics.buttonHintsHeight = 0;
+      fresh.buttonHintsHeight = hiddenHintsHeight;
     }
+    adjustedMetrics = fresh;
     metricsForHiddenHints = hintsHidden;
+    metricsHiddenHintsHeight = hiddenHintsHeight;
     metricsValid = true;
   }
   return adjustedMetrics;

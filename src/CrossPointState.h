@@ -21,6 +21,12 @@ class CrossPointState : public PersistableStore<CrossPointState> {
   uint8_t readerActivityLoadCount = 0;
   bool lastSleepFromReader = false;
   bool showBootScreen = true;
+#if CROSSPOINT_MODERN_THEME
+  // The Meditate page's choices: session length, calm sound, a bell every five minutes.
+  uint8_t meditationMinutes = 10;
+  bool meditationSound = true;
+  bool meditationIntervalBell = false;
+#endif
 
   static const char* getFilePath() { return "/.crosspoint/state.json"; }
   void toJson(JsonDocument& doc) const;

@@ -21,6 +21,7 @@
 #include "BookFontSystem.h"
 #include "CrossPointSettings.h"
 #include "ReaderFontSizes.h"
+#include "components/themes/modern/ModernFonts.h"
 #include "fontIds.h"
 
 // Out-of-line ctor/dtor: TtfEpdFont is complete here, so unique_ptr<TtfEpdFont>
@@ -527,6 +528,9 @@ bool SdCardFontSystem::loadUiCpfonts(const SdCardFontFamilyInfo& family, GfxRend
 }
 
 bool SdCardFontSystem::applyUiFont(GfxRenderer& renderer, const char* want) {
+#if CROSSPOINT_MODERN_FONTS
+  modernFonts::uninstall(renderer);
+#endif
 #if CROSSPOINT_VECTOR_FONTS
   unloadUiTtf(renderer);
   uiTtfFailed_.store(false, std::memory_order_relaxed);
@@ -552,6 +556,10 @@ bool SdCardFontSystem::applyUiFont(GfxRenderer& renderer, const char* want) {
 #endif
         snprintf(activeUiFontName_, sizeof(activeUiFontName_), "%s", want);
         LOG_DBG("SDFS", "UI font: %s", want);
+#if CROSSPOINT_MODERN_FONTS
+        // The chosen family keeps the UI slots; the Modern home still gets its display sizes.
+        if (SETTINGS.uiTheme == CrossPointSettings::MODERN) modernFonts::install(renderer, builtinUiFonts_, false);
+#endif
         return true;
       }
     }
@@ -575,6 +583,10 @@ void SdCardFontSystem::restoreBuiltinUiFonts(GfxRenderer& renderer) {
     renderer.removeFont(kUiFontSizes[i].fontId);
     renderer.insertFont(kUiFontSizes[i].fontId, *builtinUiFonts_[i]);
   }
+#if CROSSPOINT_MODERN_FONTS
+  // With no UI family chosen, the Modern theme sets its UI text in Poppins.
+  if (SETTINGS.uiTheme == CrossPointSettings::MODERN) modernFonts::install(renderer, builtinUiFonts_, true);
+#endif
 }
 
 int SdCardFontSystem::resolveVariant(const int fontId, const float scale) {

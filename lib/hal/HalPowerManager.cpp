@@ -88,6 +88,8 @@ void HalPowerManager::setPowerSaving(bool enabled) {
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 void HalPowerManager::sleepOnExpanderKey() const {
+  // The expander keeps its outputs through sleep: never leave the speaker amplifier on.
+  freeink::metalioplus::setAmplifier(false);
   // A sleep with no valid wake source could only end with a reset.
   if (esp_sleep_is_valid_wakeup_gpio(freeink::metalioplus::EXPANDER_INT_GPIO) &&
       freeink::metalioplus::prepareKeyWake()) {

@@ -65,6 +65,9 @@
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/ScreenshotUtil.h"
+#if CROSSPOINT_TTS
+#include "tts/ReadAloud.h"
+#endif
 
 namespace {
 // The X4 Pro and X4 Classic carry the X4's panel but sit outside isXteinkDevice()
@@ -241,6 +244,9 @@ ClipSelectionActivity::Selection lookupReturnSelectionFor(const ClippingResult& 
 
 EpubReaderActivity::~EpubReaderActivity() {
   ImageBlock::setExtractor(nullptr, nullptr);
+#if CROSSPOINT_TTS
+  tts::readAloud.stop();
+#endif
   // ActivityManager destroys activities with its RenderLock already held;
   // taking another here self-deadlocks (renderingMutex is non-recursive).
   settleOverlayRefresh();
@@ -910,6 +916,11 @@ void EpubReaderActivity::loop() {
       break;
   }
 
+#if CROSSPOINT_TTS
+  if (!readAloudActive && section && tts::readAloud.takeStartOnOpen()) startReadAloud();
+  if (readAloudActive && updateReadAloud()) return;
+#endif
+
   if (automaticPageTurnActive) {
     const bool touchStopsAutoTurn = ReaderUtils::isTouchMenuGesture(renderer, mappedInput);
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
@@ -1365,6 +1376,16 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     case EpubReaderMenuActivity::MenuAction::FRONTLIGHT:
       // Handled in-place by EpubReaderMenuActivity using the live frontlight HAL.
       break;
+#if CROSSPOINT_TTS
+    case EpubReaderMenuActivity::MenuAction::READ_ALOUD:
+      if (readAloudActive) {
+        stopReadAloud();
+      } else {
+        startReadAloud();
+      }
+      requestUpdate();
+      break;
+#endif
     case EpubReaderMenuActivity::MenuAction::GO_TO_PERCENT: {
       const int initialPercent = bookPercentFor(chapterPosition());
       startActivityForResult(
@@ -1568,6 +1589,9 @@ void EpubReaderActivity::toggleAutoPageTurn(const uint8_t selectedPageTurnOption
   lastPageTurnTime = millis();
   pageTurnDuration = (1UL * 60 * 1000) / PAGE_TURN_RATES[selectedPageTurnOption];
   automaticPageTurnActive = true;
+#if CROSSPOINT_TTS
+  stopReadAloud();  // both would turn pages
+#endif
 
   const uint8_t statusBarHeight = UITheme::getInstance().getStatusBarHeight();
   if (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight()) {
@@ -3590,6 +3614,9 @@ void EpubReaderActivity::restoreSavedPosition() {
 
 void EpubReaderActivity::prepareForSleep() {
   ReaderActivity::prepareForSleep();
+#if CROSSPOINT_TTS
+  stopReadAloud();
+#endif
   if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
   // Sync On Sleep runs after this activity is gone, so hand over the position now.
   // ActivityManager already holds the render lock here; taking it again would deadlock.
@@ -3747,3 +3774,104 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
   }
   return localPos;
 }
+
+#if CROSSPOINT_TTS
+namespace {
+void appendPageSpeech(const Page& page, tts::SpeechTextBuilder& out) {
+  for (const auto& element : page.elements) {
+    if (element->getTag() != TAG_PageLine) continue;
+    const TextBlock* block = static_cast<const PageLine&>(*element).getBlock();
+    if (!block || !block->valid()) continue;
+    for (uint16_t i = 0; i < block->wordCount(); ++i) {
+      const auto range = block->wordSourceRange(i);
+      out.addWord(std::string_view(block->wordText(i), block->wordTextLen(i)), range.start, range.end,
+                  block->wordStartsParagraph(i), block->wordHasDiscretionaryHyphen(i));
+    }
+  }
+}
+}  // namespace
+
+void EpubReaderActivity::startReadAloud() {
+  if (!epub || !section) return;
+  automaticPageTurnActive = false;
+  const auto voice = SETTINGS.readAloudVoice == 1 ? tts::Voice::Mark : tts::Voice::Cassidy;
+  if (!tts::readAloud.start(voice, SETTINGS.readAloudVolume)) {
+    clippingMessage = StrId::STR_READ_ALOUD_FAILED;
+    showClippingMessage = true;
+    clippingMessageTime = millis();
+    return;
+  }
+  readAloudActive = true;
+  readAloudText = tts::SpeechTextBuilder();
+  readAloudSpine = readAloudShownSpine = currentSpineIndex;
+  readAloudNextPage = readAloudShownPage = section->currentPage;
+}
+
+void EpubReaderActivity::stopReadAloud() {
+  readAloudActive = false;
+  tts::readAloud.stop();
+}
+
+// Returns true when it handled this loop pass.
+bool EpubReaderActivity::updateReadAloud() {
+  const bool touchStops = ReaderUtils::isTouchMenuGesture(renderer, mappedInput);
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
+      mappedInput.wasReleased(MappedInputManager::Button::Back) || touchStops) {
+    stopReadAloud();
+    if (touchStops) haptic_feedback::touchAction();
+    requestUpdate();
+    return true;
+  }
+  if (tts::readAloud.hasFailed()) {
+    stopReadAloud();
+    clippingMessage = StrId::STR_READ_ALOUD_FAILED;
+    showClippingMessage = true;
+    clippingMessageTime = millis();
+    requestUpdate();
+    return true;
+  }
+  if (currentSpineIndex >= epub->getSpineItemsCount()) {
+    stopReadAloud();  // end of the book
+    return false;
+  }
+  if (currentSpineIndex != readAloudShownSpine || (section && section->currentPage != readAloudShownPage)) {
+    stopReadAloud();  // the reader turned or jumped
+    return false;
+  }
+  if (!section || RenderLock::peek()) return false;  // chapter still loading, or a paint in progress
+
+  queueReadAloudPages();
+  if (!tts::readAloud.takeFinishedPage()) return false;
+  const bool succeeded = pageTurn(true);
+  notePageTurn(true, succeeded);
+  readAloudShownSpine = currentSpineIndex;
+  readAloudShownPage = section ? section->currentPage : 0;
+  requestUpdate();
+  return true;
+}
+
+// Queues pages of the current chapter ahead of playback. The next chapter is
+// queued once the reader has turned to it.
+void EpubReaderActivity::queueReadAloudPages() {
+  if (readAloudSpine != currentSpineIndex) {
+    if (tts::readAloud.pagesPending() != 0) return;
+    readAloudSpine = currentSpineIndex;
+    readAloudNextPage = section->currentPage;
+    readAloudText = tts::SpeechTextBuilder();
+  }
+  while (tts::readAloud.pagesPending() < tts::ReadAloud::MAX_PENDING_PAGES &&
+         readAloudNextPage < static_cast<int>(section->pageCount)) {
+    std::unique_ptr<Page> page;
+    {
+      RenderLock lock;
+      page = section->loadPage(readAloudNextPage);
+    }
+    if (!page) return;  // try again on the next pass
+    appendPageSpeech(*page, readAloudText);
+    const bool chapterComplete = !section->isBuilding() && !section->isPartial();
+    const bool chapterEnd = chapterComplete && readAloudNextPage + 1 >= static_cast<int>(section->pageCount);
+    tts::readAloud.queuePage(readAloudText.take(), chapterEnd);
+    ++readAloudNextPage;
+  }
+}
+#endif  // CROSSPOINT_TTS

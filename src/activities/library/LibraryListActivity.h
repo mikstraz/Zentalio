@@ -31,7 +31,8 @@
 // indexed book so an allocation failure remains recoverable on the C3.
 class LibraryListActivity final : public UiTabListActivity {
  public:
-  LibraryListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // openedFromCovers: the cover view pushed this list, so Back returns to it instead of Home.
+  LibraryListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool openedFromCovers = false);
 
   void onEnter() override;
   void onExit() override;
@@ -152,6 +153,7 @@ class LibraryListActivity final : public UiTabListActivity {
   // Set when the walk finished but the sort did not, so the screen can say the
   // order is discovery order rather than silently showing a wrong one.
   bool degraded = false;
+  const bool openedFromCovers;
 
   // Rows surviving the current query, as positions in the active sort order.
   // Empty query means no filtering and this owns no allocation, so the ordinary

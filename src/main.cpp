@@ -51,6 +51,7 @@
 #include "OpdsTokenStore.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "SilentRestart.h"
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
@@ -68,6 +69,10 @@
 #include "util/SlideSwitch.h"
 #include "util/TaskWatchdog.h"
 #include "util/Timezones.h"
+#if CROSSPOINT_TTS
+#include "meditation/CalmSoundPlayer.h"
+#include "tts/ReadAloud.h"
+#endif
 
 #if CROSSPOINT_VECTOR_FONTS
 // Rendering (incl. FreeType TTF rasterization) runs on the Arduino loop task.
@@ -166,7 +171,17 @@ constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_TARGET_SETTINGS = 2;
 constexpr uint32_t SILENT_REBOOT_TARGET_JOIN_NETWORK = 3;
+#if CROSSPOINT_MODERN_THEME
+// Tabs of the Zentalio tab bar, in RestartLanding's order after Home.
+constexpr uint32_t SILENT_REBOOT_TARGET_LIBRARY = 4;
+constexpr uint32_t SILENT_REBOOT_TARGET_FILES = 5;
+constexpr uint32_t SILENT_REBOOT_TARGET_TRANSFER = 6;
+constexpr uint32_t SILENT_REBOOT_TARGET_EXTRA_TAB = 7;
+constexpr uint32_t SILENT_REBOOT_TARGET_SETTINGS_LIST = 8;
+constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_SETTINGS_LIST;
+#else
 constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_JOIN_NETWORK;
+#endif
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
 constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
 
@@ -188,13 +203,23 @@ enum class BootResume : uint8_t {
 static bool deepSleepInProgress = false;
 static unsigned long lastInputTime = 0;
 
+// The current activity can block auto-sleep (the reader does while it reads aloud).
+// Over other screens, read aloud blocks it only while queued audio is playing. The
+// meditation timer's bells block it too: the last ones ring after the timer ends.
+static bool preventAutoSleep() {
+#if CROSSPOINT_TTS
+  if (tts::readAloud.isSpeaking() || meditation::calmSoundPlayer.ringingOut()) return true;
+#endif
+  return activityManager.preventAutoSleep();
+}
+
 // Screens that block auto-sleep can hold one static image for as long as they
 // run. Once input stops, power the panel down as sleep does; the next paint wakes it.
 // The EEGO A4 does this on every screen, as its stock firmware does: its panel
 // fuzzes and shows earlier screens when left powered. Its driver times the
 // power-off itself, 500 ms after the last refresh, whatever the input does.
 static void idleDisplayWhileAwake() {
-  if (!BoardConfig::isEegoA4() && (!activityManager.preventAutoSleep() || millis() - lastInputTime < 30000)) return;
+  if (!BoardConfig::isEegoA4() && (!preventAutoSleep() || millis() - lastInputTime < 30000)) return;
   RenderLock lock(RenderLock::Mode::Try);
   if (lock.ownsLock()) display.controllerIdle();
 }
@@ -228,7 +253,36 @@ static void silentRestartTo(const uint32_t target, const char* targetName) {
   ESP.restart();
 }
 
+#if CROSSPOINT_MODERN_THEME
+static uint32_t restartLandingTarget = SILENT_REBOOT_TARGET_HOME;
+
+void setSilentRestartLanding(const RestartLanding landing) {
+  switch (landing) {
+    case RestartLanding::Library:
+      restartLandingTarget = SILENT_REBOOT_TARGET_LIBRARY;
+      break;
+    case RestartLanding::Files:
+      restartLandingTarget = SILENT_REBOOT_TARGET_FILES;
+      break;
+    case RestartLanding::Transfer:
+      restartLandingTarget = SILENT_REBOOT_TARGET_TRANSFER;
+      break;
+    case RestartLanding::Extra:
+      restartLandingTarget = SILENT_REBOOT_TARGET_EXTRA_TAB;
+      break;
+    case RestartLanding::Settings:
+      restartLandingTarget = SILENT_REBOOT_TARGET_SETTINGS_LIST;
+      break;
+    case RestartLanding::Home:
+      restartLandingTarget = SILENT_REBOOT_TARGET_HOME;
+      break;
+  }
+}
+
+void silentRestart() { silentRestartTo(restartLandingTarget, "home or tab"); }
+#else
 void silentRestart() { silentRestartTo(SILENT_REBOOT_TARGET_HOME, "home"); }
+#endif
 
 void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "reader"); }
 
@@ -627,6 +681,12 @@ void enterDeepSleep(bool fromTimeout = false) {
   deepSleepInProgress = true;
   const bool bluetoothStopped = bleturner::beforeSleep(2000);
   if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; deferring sleep-event delivery");
+#if CROSSPOINT_TTS
+  // Stop read aloud; its worker powers the speaker down.
+  tts::readAloud.shutdown(3000);
+  // The meditation timer's sound stops here, not after the sleep events are delivered.
+  meditation::calmSoundPlayer.shutdown(2500);
+#endif
   sleepJoinFailed = false;
   deliverSleepPluginEvents(bluetoothStopped);
 
@@ -803,9 +863,15 @@ void setup() {
   // gate recovery on the non-strap Down key (GPIO7) to avoid a stuck-in-recovery loop.
   const auto recoveryButton = (BoardConfig::isX4Pro() || BoardConfig::isX4Classic()) ? MappedInputManager::Button::Down
                                                                                      : MappedInputManager::Button::Up;
-  // The Picco has no second app slot to flash into (partitions_picco.csv).
+  // The Picco and single-slot builds have no second app slot to flash into
+  // (partitions_picco.csv, partitions_metalio_eink4_plus_tts.csv).
+#if CROSSPOINT_SINGLE_APP_SLOT
+  constexpr bool hasSecondAppSlot = false;
+#else
+  const bool hasSecondAppSlot = !BoardConfig::isPicco();
+#endif
   const bool recoveryFirmwareMode = wakeupReason == HalGPIO::WakeupReason::PowerButton && !BoardConfig::isPaperMono() &&
-                                    !BoardConfig::isPicco() && mappedInputManager.isPressed(recoveryButton);
+                                    hasSecondAppSlot && mappedInputManager.isPressed(recoveryButton);
 
   halTiltSensor.begin();
   halClock.begin();
@@ -1009,6 +1075,24 @@ void setup() {
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS) {
     // Back out of the WiFi rows and the user is where they left off, not on Home.
     activityManager.goToSettings(SettingsSection::Network);
+#if CROSSPOINT_MODERN_THEME
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_LIBRARY) {
+    // A Wi-Fi screen was left by a tap on the tab bar: open that tab.
+    activityManager.goToLibrary();
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_FILES) {
+    activityManager.goToFileBrowser();
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_TRANSFER) {
+    activityManager.goToFileTransfer();
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_EXTRA_TAB &&
+             (SETTINGS.pluginsEnabled != 0 || OPDS_STORE.hasServers())) {
+    if (SETTINGS.pluginsEnabled != 0) {
+      activityManager.goToPlugins();
+    } else {
+      activityManager.goToBrowser();
+    }
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS_LIST) {
+    activityManager.goToSettings();
+#endif
   } else if (resume == BootResume::Silent) {
     // target == home (or reader with no open book): land on home — don't fall
     // through to the sleep-wake "resume reader" logic, which fires on stale
@@ -1087,7 +1171,7 @@ void loop() {
       lastInputTime = millis();
     }
     idleDisplayWhileAwake();
-    if (activityManager.preventAutoSleep()) {
+    if (preventAutoSleep()) {
       powerManager.setPowerSaving(false);
       delay(10);
     } else {
@@ -1264,8 +1348,7 @@ void loop() {
                          halTiltSensor.hadActivity() || remoteActed || mappedInputManager.hasRemoteClick();
   if (userInput) lastInputTime = millis();
   idleDisplayWhileAwake();
-  if (userInput || activityManager.preventAutoSleep() || debugWifiConnecting ||
-      (debugWebServer && debugWebServer->isRunning())) {
+  if (userInput || preventAutoSleep() || debugWifiConnecting || (debugWebServer && debugWebServer->isRunning())) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
   }

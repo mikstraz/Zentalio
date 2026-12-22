@@ -39,6 +39,7 @@
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
+#include "components/themes/modern/ModernFonts.h"
 #include "fontIds.h"
 #include "util/PluginEvents.h"
 
@@ -217,11 +218,13 @@ void SettingsActivity::rebuildSettings() {
   // OTA fetches this board's own release asset (see OtaUpdater); boards whose
   // asset isn't published yet just report no update available. The Picco's
   // stock layout has one app slot (partitions_picco.csv), so it cannot update
-  // itself either way.
+  // itself either way. Single-slot builds (read aloud) cannot either.
+#if !CROSSPOINT_SINGLE_APP_SLOT
   if (!BoardConfig::isPicco()) {
     addAction(SettingsSection::General, StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates);
     addAction(SettingsSection::General, StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate);
   }
+#endif
   addAction(SettingsSection::General, StrId::STR_ABOUT, SettingAction::About);
   rebuildRowItems();
 }
@@ -290,6 +293,13 @@ void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valueP
     return;
   }
   UITheme::getInstance().reload();
+#if CROSSPOINT_MODERN_FONTS
+  {
+    // The Modern theme brings its own UI font; applying the UI font again adds or removes it.
+    RenderLock lock;
+    sdFontSystem.applyUiFont(renderer, SETTINGS.uiFontFamilyName);
+  }
+#endif
   // Re-derive the shared tokens for the new look; the gate stays closed until
   // the repaint that rebuilds the interaction table in the new layout.
   resetUi();

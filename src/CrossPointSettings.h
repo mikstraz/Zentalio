@@ -14,6 +14,12 @@
 #include "util/HomeButtonInput.h"
 #include "util/PowerButtonInput.h"
 
+// Modern theme: Poppins vector UI fonts and a home screen of reading stats.
+// Needs vector fonts (PSRAM); enabled per board in platformio.ini.
+#ifndef CROSSPOINT_MODERN_THEME
+#define CROSSPOINT_MODERN_THEME 0
+#endif
+
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
  private:
   // Private constructor for singleton
@@ -208,7 +214,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   };
 
   // UI Theme
-  enum UI_THEME { CLASSIC = 0, LYRA = 1, LYRA_3_COVERS = 2, ROUNDEDRAFF = 3, COVER_GRID = 4 };
+  enum UI_THEME { CLASSIC = 0, LYRA = 1, LYRA_3_COVERS = 2, ROUNDEDRAFF = 3, COVER_GRID = 4, MODERN = 5 };
 
   // Image rendering in EPUB reader. IMAGES_DISPLAY_BW lays images out like
   // IMAGES_DISPLAY but draws them as a B/W dither, so image pages skip the
@@ -363,7 +369,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Defaults to Disabled so shortcut-based bookmark toggling remains opt-in.
   uint8_t longPressMenuFunction = LP_MENU_DISABLED;
   // UI Theme
+#if CROSSPOINT_MODERN_THEME
+  uint8_t uiTheme = MODERN;
+#else
   uint8_t uiTheme = LYRA;
+#endif
   // Sunlight fading compensation
   uint8_t fadingFix = 0;
   // The fading fix compensates the X4/X3 grayscale waveforms; other boards never get it.
@@ -391,6 +401,25 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char dictionaryName[128] = "";
   // Save successful dictionary lookups to vocabulary history (default off).
   uint8_t vocabularyHistoryEnabled = 0;
+#if CROSSPOINT_TTS
+  // Read aloud: 0 = Cassidy, 1 = Mark (tts::Voice); speaker volume in percent.
+  uint8_t readAloudVoice = 0;
+  uint8_t readAloudVolume = 70;
+  static constexpr uint8_t READ_ALOUD_VOLUME_MIN = 10;
+  static constexpr uint8_t READ_ALOUD_VOLUME_MAX = 100;
+  static constexpr uint8_t READ_ALOUD_VOLUME_STEP = 10;
+#endif
+#if CROSSPOINT_MODERN_THEME
+  // Modern home goals: books finished per year, reading hours per week.
+  uint8_t yearlyBookGoal = 24;
+  static constexpr uint8_t YEARLY_BOOK_GOAL_MIN = 1;
+  static constexpr uint8_t YEARLY_BOOK_GOAL_MAX = 200;
+  static constexpr uint8_t YEARLY_BOOK_GOAL_STEP = 1;
+  uint8_t weeklyReadingHours = 5;
+  static constexpr uint8_t WEEKLY_READING_HOURS_MIN = 1;
+  static constexpr uint8_t WEEKLY_READING_HOURS_MAX = 60;
+  static constexpr uint8_t WEEKLY_READING_HOURS_STEP = 1;
+#endif
   // Master switch for all SD-card plugin discovery/execution. New installs keep
   // this disabled; settings migration enables it when pre-existing plugin files
   // are found so a firmware update never silently disables an existing setup.

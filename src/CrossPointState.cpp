@@ -45,6 +45,11 @@ void CrossPointState::toJson(JsonDocument& doc) const {
   doc["readerActivityLoadCount"] = readerActivityLoadCount;
   doc["lastSleepFromReader"] = lastSleepFromReader;
   doc["showBootScreen"] = showBootScreen;
+#if CROSSPOINT_MODERN_THEME
+  doc["meditationMinutes"] = meditationMinutes;
+  doc["meditationSound"] = meditationSound;
+  doc["meditationIntervalBell"] = meditationIntervalBell;
+#endif
 }
 
 bool CrossPointState::fromJson(JsonVariantConst doc) {
@@ -59,5 +64,10 @@ bool CrossPointState::fromJson(JsonVariantConst doc) {
   readerActivityLoadCount = doc["readerActivityLoadCount"] | static_cast<uint8_t>(0);
   lastSleepFromReader = doc["lastSleepFromReader"] | false;
   showBootScreen = doc["showBootScreen"] | true;
+#if CROSSPOINT_MODERN_THEME
+  meditationMinutes = doc["meditationMinutes"] | static_cast<uint8_t>(10);
+  meditationSound = doc["meditationSound"] | true;
+  meditationIntervalBell = doc["meditationIntervalBell"] | false;
+#endif
   return true;
 }

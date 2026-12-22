@@ -19,7 +19,8 @@
 #include "FirmwareFlasher.h"
 
 namespace {
-constexpr char latestReleaseUrl[] = "https://api.github.com/repos/crosspoint-reader/crosspoint-reader/releases/latest";
+// Zentalio fork: update from its own releases, so an update never replaces it with CrossPoint.
+constexpr char latestReleaseUrl[] = "https://api.github.com/repos/mikstraz/Zentalio/releases/latest";
 }  // namespace
 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {

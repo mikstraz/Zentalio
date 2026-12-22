@@ -16,6 +16,13 @@ void silentRestartToSettings();  // settings screen
 // rails); the caller then proceeds without a reboot.
 void silentRestartToJoinNetwork();
 
+#if CROSSPOINT_MODERN_THEME
+// Where silentRestart() lands instead of Home. The Zentalio tab bar sets it for one
+// screen change, so that leaving a Wi-Fi screen by a tab ends on that tab.
+enum class RestartLanding : unsigned char { Home, Library, Files, Transfer, Extra, Settings };
+void setSilentRestartLanding(RestartLanding landing);
+#endif
+
 // Reboots immediately after an activity releases exclusive raw storage. The
 // RTC target ensures setup() lands on Home instead of resuming a reader.
 void restartToHomeAfterStorageHandoff();

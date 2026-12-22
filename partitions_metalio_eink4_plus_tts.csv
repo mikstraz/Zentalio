@@ -1,0 +1,11 @@
+# Metalio E-Ink4-Plus with on-device read-aloud, 16 MB flash.
+# One app slot, so the text-to-speech voice (model + 8.25 MB pronunciation
+# lexicon, written by scripts/pack_voice_data.py) fits in flash and survives SD
+# card swaps. There is no second slot: OTA and SD-card firmware updates are
+# off (CROSSPOINT_SINGLE_APP_SLOT); update over USB. Moving to this table needs
+# one full USB flash (firmware.factory.bin at 0x0).
+# Name,   Type, SubType,  Offset,   Size,     Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+app0,     app,  factory,  0x10000,  0x740000,
+voice,    data, 0x40,     0x750000, 0x8A0000,
+coredump, data, coredump, 0xFF0000, 0x10000,

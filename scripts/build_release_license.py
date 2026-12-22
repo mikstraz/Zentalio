@@ -59,7 +59,12 @@ def build_license(environment: str, repository: str, packages_dir: Path) -> str:
     sdk_revision = git("rev-parse", "HEAD:freeink-sdk")
     if git("-C", "freeink-sdk", "rev-parse", "HEAD") != sdk_revision:
         raise ValueError("The SDK checkout differs from the recorded source revision.")
+    # Uncommitted SDK edits would be in the binary but not in the revision named below.
+    if git("-C", "freeink-sdk", "status", "--porcelain"):
+        raise ValueError("The SDK checkout has uncommitted changes.")
     source_url = f"https://github.com/{repository}"
+    # The SDK repository this checkout pins, so a fork's own SDK commit resolves.
+    sdk_url = git("config", "-f", ".gitmodules", "submodule.freeink-sdk.url").removesuffix(".git")
     text = (
         "CrossPoint Reader firmware licenses\n\n"
         "Original CrossPoint code uses MIT, except where a file states other terms.\n"
@@ -69,7 +74,7 @@ def build_license(environment: str, repository: str, packages_dir: Path) -> str:
         f"Notice collection environment: {environment}\n"
         f"Source archive: {source_url}/archive/{revision}.tar.gz\n"
         f"Source and patches: {source_url}/tree/{revision}\n"
-        f"SDK source: https://github.com/Free-Ink/freeink-sdk/tree/{sdk_revision}\n"
+        f"SDK source: {sdk_url}/tree/{sdk_revision}\n"
         f"Build instructions: {source_url}/blob/{revision}/licenses/README.md\n\n"
         "GitHub's source archive omits SDK contents and downloaded libraries.\n"
         "Use the SDK revision and library source packages listed in this file.\n"

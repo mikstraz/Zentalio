@@ -6,12 +6,19 @@
 #include "RecentBooksStore.h"
 #include "activities/Activity.h"
 #include "components/CoverGridHomeUi.h"
+#include "components/ModernHomeUi.h"
 #include "util/ButtonNavigator.h"
 
 struct Rect;
 
 class HomeActivity final : public Activity {
   std::unique_ptr<CoverGridHomeUi> coverGridUi;
+#if CROSSPOINT_MODERN_THEME
+  std::unique_ptr<ModernHomeUi> modernUi;
+  void loopModern();
+  void renderModern();
+  void loadHighlightCover();
+#endif
   ButtonNavigator buttonNavigator;
   int selectorIndex = 0;
   bool recentsLoading = false;

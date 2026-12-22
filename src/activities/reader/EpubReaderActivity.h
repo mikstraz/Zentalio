@@ -20,6 +20,9 @@
 #include "ReaderActivity.h"
 #include "ReaderToolbarUi.h"
 #include "components/OptionPopup.h"
+#if CROSSPOINT_TTS
+#include "tts/SpeechText.h"
+#endif
 
 class EpubReaderActivity final : public ReaderActivity {
 #ifdef BOARD_HAS_PSRAM
@@ -50,6 +53,21 @@ class EpubReaderActivity final : public ReaderActivity {
   uint8_t pageLoadRetryCount = 0;
   static constexpr uint8_t MAX_PAGE_LOAD_RETRIES = 3;
   bool automaticPageTurnActive = false;
+#if CROSSPOINT_TTS
+  // Read aloud: page text is queued ahead of playback, and the page turns once
+  // its audio has played. Spine and page say what is queued next and where the
+  // reader should be; any other position means the reader was moved.
+  bool readAloudActive = false;
+  int readAloudSpine = 0;
+  int readAloudNextPage = 0;
+  int readAloudShownSpine = 0;
+  int readAloudShownPage = 0;
+  tts::SpeechTextBuilder readAloudText;
+  void startReadAloud();
+  void stopReadAloud();
+  bool updateReadAloud();
+  void queueReadAloudPages();
+#endif
   bool showBookmarkMessage = false;
   bool showDictionaryMessage = false;
   unsigned long dictionaryMessageTime = 0UL;
@@ -293,6 +311,9 @@ class EpubReaderActivity final : public ReaderActivity {
   void onReturnFromEndOfBook() override;
 
   bool skipLoopDelay() override;
+#if CROSSPOINT_TTS
+  bool preventAutoSleep() override { return readAloudActive; }
+#endif
 
   ScreenshotInfo getScreenshotInfo() const override;
   CrossPointPosition getCurrentPosition() const;

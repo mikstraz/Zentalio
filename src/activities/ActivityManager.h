@@ -70,6 +70,13 @@ class ActivityManager {
   // Counts screen changes, so the Bluetooth page turner can tell one visit of a book from the next.
   // Written by the main loop under RenderLock; the render task captures it under that lock.
   uint32_t screenVisit = 0;
+
+#if CROSSPOINT_MODERN_THEME
+  // The main loop waits for the render lock to change the screen.
+  std::atomic<bool> changeWaiting{false};
+  // Sets the Zentalio tab bar for the screen on top. Call with the render lock held.
+  void syncTabBar();
+#endif
   // The screen visit whose frame the render task painted last.
   std::atomic<uint32_t> paintedVisit{0};
 
@@ -118,6 +125,10 @@ class ActivityManager {
   // Home is in front and has painted a frame of its own (not one left from the screen before).
   bool isForegroundHomeShown() const;
   uint32_t visit() const { return screenVisit; }
+#if CROSSPOINT_MODERN_THEME
+  // A screen change waits for the render lock: long work under that lock gives way.
+  bool screenChangeWaiting() const { return changeWaiting.load(); }
+#endif
   bool remoteTurn(bool forward, bool chapter);
   // A remote button mapped to the reader menu (true) or to a new clipping (false).
   bool remoteShortcut(bool readerMenu);

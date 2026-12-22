@@ -20,7 +20,7 @@
 #include "SyncRequest.h"
 
 namespace {
-constexpr char LOG_PATH[] = "/.crosspoint/reading_sessions.jsonl";
+using readingSessionLog::PATH;
 // Upload position in the log, kept per account so a new account receives the whole history.
 constexpr char STATE_PATH[] = "/.crosspoint/reading_sessions_sync.json";
 
@@ -38,16 +38,6 @@ constexpr int64_t MAX_FUTURE_SECONDS = 300;
 // Chip readings outside 2025-2100 were never set, or are a fault.
 constexpr int64_t MIN_CHIP_EPOCH = 1735689600;
 constexpr int64_t MAX_CHIP_EPOCH = 4102444800;
-
-int utcOffsetMinutes(const time_t at) {
-  struct tm local;
-  struct tm utc;
-  localtime_r(&at, &local);
-  gmtime_r(&at, &utc);
-  // Reading the UTC fields as local time shifts the result by exactly the zone offset.
-  utc.tm_isdst = local.tm_isdst;
-  return std::clamp(static_cast<int>((at - mktime(&utc)) / 60), -720, 840);
-}
 
 // Reads the line that starts at offset, without its newline, and moves offset past it.
 // An overlong line comes back empty. Returns false, leaving offset alone, when no
@@ -97,6 +87,17 @@ bool chipEpoch(int64_t& out) {
 }
 }  // namespace
 
+int readingSessionLog::utcOffsetMinutes(const int64_t utcSeconds) {
+  const auto at = static_cast<time_t>(utcSeconds);
+  struct tm local;
+  struct tm utc;
+  localtime_r(&at, &local);
+  gmtime_r(&at, &utc);
+  // Reading the UTC fields as local time shifts the result by exactly the zone offset.
+  utc.tm_isdst = local.tm_isdst;
+  return std::clamp(static_cast<int>((at - mktime(&utc)) / 60), -720, 840);
+}
+
 int64_t readingSessionLog::clockNow(bool* fromChip) {
   // Sessions follow the status bar clock where there is one. The trusted clock never steps back,
   // so once it ran ahead it kept stamping sessions ahead after the chip and SNTP were right (#4641).
@@ -114,7 +115,7 @@ bool readingSessionLog::append(const std::string& document, const std::string& b
   doc["doc"] = document;
   doc["start"] = startTime;
   doc["secs"] = seconds;
-  doc["tz"] = utcOffsetMinutes(static_cast<time_t>(startTime));
+  doc["tz"] = utcOffsetMinutes(startTime);
   doc["from"] = startProgressBp;
   doc["to"] = endProgressBp;
   doc["title"] = title.substr(0, utf8SafeTruncateBuffer(title.data(), std::min<int>(title.size(), MAX_TITLE_BYTES)));
@@ -134,7 +135,7 @@ bool readingSessionLog::append(const std::string& document, const std::string& b
   line[length++] = '\n';
 
   Storage.mkdir("/.crosspoint");
-  HalFile file = Storage.open(LOG_PATH, O_RDWR | O_CREAT | O_APPEND);
+  HalFile file = Storage.open(PATH, O_RDWR | O_CREAT | O_APPEND);
   if (!file) {
     LOG_ERR("RSL", "Failed to open the reading session log");
     return false;
@@ -156,8 +157,8 @@ bool readingSessionLog::append(const std::string& document, const std::string& b
 }
 
 bool readingSessionLog::upload(SyncRequest& sync) {
-  if (!Storage.exists(LOG_PATH)) return true;
-  HalFile file = Storage.open(LOG_PATH);
+  if (!Storage.exists(PATH)) return true;
+  HalFile file = Storage.open(PATH);
   if (!file) return false;
 
   const std::string account = SyncRequest::account();

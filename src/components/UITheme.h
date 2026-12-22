@@ -43,6 +43,8 @@ class UITheme {
                                       TextVerticalAlignment verticalAlignment = TextVerticalAlignment::CENTER);
   static bool supportsCoverGrid();
   static bool hasCoverGridHome();
+  // The Modern theme's swipeable home (src/components/ModernHomeUi.h).
+  static bool hasModernHome();
   static void drawCoverGridHome(CoverGridHomeUi& home);
   void reload();
   void setTheme(CrossPointSettings::UI_THEME type);
@@ -66,6 +68,7 @@ class UITheme {
   mutable ThemeMetrics adjustedMetrics;
   mutable bool metricsValid = false;
   mutable bool metricsForHiddenHints = false;
+  mutable int metricsHiddenHintsHeight = 0;
 };
 
 // Helper macro to access current theme

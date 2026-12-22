@@ -51,6 +51,16 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          "refreshFrequency", StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, homeThemeValues(), "uiTheme",
                          StrId::STR_CAT_DISPLAY));
+#if CROSSPOINT_MODERN_THEME
+  emit(SettingInfo::Value(StrId::STR_YEARLY_BOOK_GOAL, &CrossPointSettings::yearlyBookGoal,
+                          {CrossPointSettings::YEARLY_BOOK_GOAL_MIN, CrossPointSettings::YEARLY_BOOK_GOAL_MAX,
+                           CrossPointSettings::YEARLY_BOOK_GOAL_STEP},
+                          "yearlyBookGoal", StrId::STR_CAT_DISPLAY));
+  emit(SettingInfo::Value(StrId::STR_WEEKLY_READING_GOAL, &CrossPointSettings::weeklyReadingHours,
+                          {CrossPointSettings::WEEKLY_READING_HOURS_MIN, CrossPointSettings::WEEKLY_READING_HOURS_MAX,
+                           CrossPointSettings::WEEKLY_READING_HOURS_STEP},
+                          "weeklyReadingHours", StrId::STR_CAT_DISPLAY));
+#endif
   if (!BoardConfig::hasTouch()) {
     auto fadingFix = SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",
                                          StrId::STR_CAT_DISPLAY);
@@ -138,6 +148,14 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          StrId::STR_CAT_READER));
   emit(SettingInfo::Toggle(StrId::STR_SAVE_VOCABULARY_LOOKUPS, &CrossPointSettings::vocabularyHistoryEnabled,
                            "vocabularyHistoryEnabled", StrId::STR_CAT_READER));
+#if CROSSPOINT_TTS
+  emit(SettingInfo::Enum(StrId::STR_READ_ALOUD_VOICE, &CrossPointSettings::readAloudVoice,
+                         {StrId::STR_VOICE_CASSIDY, StrId::STR_VOICE_MARK}, "readAloudVoice", StrId::STR_CAT_READER));
+  emit(SettingInfo::Value(StrId::STR_READ_ALOUD_VOLUME, &CrossPointSettings::readAloudVolume,
+                          {CrossPointSettings::READ_ALOUD_VOLUME_MIN, CrossPointSettings::READ_ALOUD_VOLUME_MAX,
+                           CrossPointSettings::READ_ALOUD_VOLUME_STEP},
+                          "readAloudVolume", StrId::STR_CAT_READER));
+#endif
   // --- Controls ---
 #if FREEINK_CAP_HAPTIC
   emit(SettingInfo::Enum(StrId::STR_VIBRATION, &CrossPointSettings::vibration,

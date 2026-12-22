@@ -20,7 +20,7 @@ Keep these sources and this license file available with the firmware downloads.
 
 To build the same source revision:
 
-1. Clone the repository with `git clone --recursive https://github.com/crosspoint-reader/crosspoint-reader.git`.
+1. Clone the repository named in the release file with `git clone --recursive <repository URL>`.
 2. Select the release tag with `git checkout <release-tag>`.
 3. Download the matching SDK with `git submodule update --init --recursive`.
 4. Follow `docs/contributing/getting-started.md` for the build tools.
@@ -47,6 +47,7 @@ The `scripts/` directory contains CrossPoint's changes to those dependencies.
 | Copied utilities, browser code, and Unicode data | `borrowed-code.txt`. |
 | Built-in fonts and SD card fonts | `fonts.txt`. |
 | Hyphenation data | `hyphenation.txt`. |
+| Read aloud: NanoVoice.cpp, ggml, Inflect Atom voice model and lexicon | Apache-2.0 and MIT, in `read-aloud.txt`. Only in `metalio_eink4_plus_tts` builds. |
 | Lucide and Feather icons | `freeink-sdk/libs/assets/Icons/lucide/LICENSE`. |
 
 The release file includes the notices from the installed dependency versions.
