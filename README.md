@@ -15,10 +15,11 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
   stays when you change the SD card.
 - **Zentalio home screen**: six pages that you swipe between. **Today** shows
   your book's cover and progress, **Highlights** a random saved clipping (long
-  ones scroll), **Goals** your yearly book goal and this month's and week's
-  reading time, **Reading time** a chart of this week or this month,
-  **Meditate** a meditation timer, and **Chess** a game against the computer.
-  The reading numbers come from your own reading sessions.
+  ones scroll) and a list of all the clippings of your recent books, **Goals**
+  your yearly book goal and this month's and week's reading time, **Reading
+  time** a chart of this week or this month, **Meditate** a meditation timer,
+  and **Chess** a game against the computer. The reading numbers come from
+  your own reading sessions.
 - **Cover library**: the Library opens on your books' covers, six to a page with
   their titles. Swipe through the pages and tap a cover to read. The list button
   opens the full list, with search.
@@ -51,9 +52,9 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
 | --- | --- | --- |
 | ![Meditation timer](docs/images/zentalio/meditate-timer.png) | ![Chess page](docs/images/zentalio/home-chess.png) | ![A chess game](docs/images/zentalio/chess-game.png) |
 
-| Sleep screen | Settings |
-| --- | --- |
-| ![Sleep screen](docs/images/zentalio/sleep.png) | ![Settings](docs/images/zentalio/settings.png) |
+| Highlights list | Sleep screen | Settings |
+| --- | --- | --- |
+| ![The list of highlights](docs/images/zentalio/highlights-list.png) | ![Sleep screen](docs/images/zentalio/sleep.png) | ![Settings](docs/images/zentalio/settings.png) |
 
 The screenshots come from the desktop simulator, with public-domain books from
 Project Gutenberg. The simulator draws in black and white; the device shows the
@@ -125,18 +126,18 @@ build all eleven CrossPoint devices and attach its own
 this repository (**Actions → Compile Release → Disable workflow**).
 
 1. Raise `version` under `[crosspoint]` in `platformio.ini`, for example to
-   `2.1.2`, and push the change.
+   `2.1.3`, and push the change.
 2. Build both: `pio run -e metalio_eink4_plus-gh_release` and
    `pio run -e metalio_eink4_plus_tts`, one after the other. Then run
    `python3 scripts/make_flasher_bundle.py`, which writes the installer's files
    to `flasher/firmware/`.
 3. Publish a GitHub release whose tag is that same version, without a `v`
-   (`2.1.2`), and attach three files:
+   (`2.1.3`), and attach three files:
    - `.pio/build/metalio_eink4_plus-gh_release/firmware.bin` (not
      `firmware.factory.bin`), renamed to
-     `crosspoint-2.1.2-metalio_eink4_plus.bin`. Devices running the build
+     `crosspoint-2.1.3-metalio_eink4_plus.bin`. Devices running the build
      without read aloud find it under **Check for Updates**.
-   - the two `flasher/firmware/zentalio-2.1.2-*-factory.bin` files, for people
+   - the two `flasher/firmware/zentalio-2.1.3-*-factory.bin` files, for people
      who install by hand at address `0x0`.
 4. Publish the `flasher/` folder, with `flasher/firmware/`, to the `gh-pages`
    branch, so the web installer offers the new version. `.gitignore` leaves
