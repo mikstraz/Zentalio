@@ -13,12 +13,12 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
 - **Read aloud**: offline text to speech on the device, with two voices
   (Cassidy and Mark). The voice is stored in the device's internal flash, so it
   stays when you change the SD card.
-- **Zentalio home screen**: five pages that you swipe between. **Today** shows
+- **Zentalio home screen**: six pages that you swipe between. **Today** shows
   your book's cover and progress, **Highlights** a random saved clipping (long
   ones scroll), **Goals** your yearly book goal and this month's and week's
-  reading time, **Reading time** a chart of this week or this month, and
-  **Meditate** a meditation timer. The reading numbers come from your own
-  reading sessions.
+  reading time, **Reading time** a chart of this week or this month,
+  **Meditate** a meditation timer, and **Chess** a game against the computer.
+  The reading numbers come from your own reading sessions.
 - **Cover library**: the Library opens on your books' covers, six to a page with
   their titles. Swipe through the pages and tap a cover to read. The list button
   opens the full list, with search.
@@ -28,6 +28,8 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
 - **Meditation timer**: 5 to 30 minutes, shown as a ring with one part for each
   minute. In the read-aloud build it plays a calm background tone and bells
   through the speaker.
+- **Chess**: play White against the computer at three levels, by touch. The
+  game is saved on the SD card, so you can leave it and come back.
 - **Sleep screen**: the book you are reading, your progress, today's reading
   time, your streak and your yearly goal, with the Zentalio mark.
 - **Poppins** as the interface font in the Zentalio theme.
@@ -45,9 +47,13 @@ for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
 | --- | --- | --- |
 | ![Goals page](docs/images/zentalio/home-goals.png) | ![Reading time page](docs/images/zentalio/home-week.png) | ![Meditate page](docs/images/zentalio/home-meditate.png) |
 
-| Meditation timer | Sleep screen | Settings |
+| Meditation timer | Chess | A game |
 | --- | --- | --- |
-| ![Meditation timer](docs/images/zentalio/meditate-timer.png) | ![Sleep screen](docs/images/zentalio/sleep.png) | ![Settings](docs/images/zentalio/settings.png) |
+| ![Meditation timer](docs/images/zentalio/meditate-timer.png) | ![Chess page](docs/images/zentalio/home-chess.png) | ![A chess game](docs/images/zentalio/chess-game.png) |
+
+| Sleep screen | Settings |
+| --- | --- |
+| ![Sleep screen](docs/images/zentalio/sleep.png) | ![Settings](docs/images/zentalio/settings.png) |
 
 The screenshots come from the desktop simulator, with public-domain books from
 Project Gutenberg. The simulator draws in black and white; the device shows the
@@ -119,18 +125,18 @@ build all eleven CrossPoint devices and attach its own
 this repository (**Actions → Compile Release → Disable workflow**).
 
 1. Raise `version` under `[crosspoint]` in `platformio.ini`, for example to
-   `2.1.1`, and push the change.
+   `2.1.2`, and push the change.
 2. Build both: `pio run -e metalio_eink4_plus-gh_release` and
    `pio run -e metalio_eink4_plus_tts`, one after the other. Then run
    `python3 scripts/make_flasher_bundle.py`, which writes the installer's files
    to `flasher/firmware/`.
 3. Publish a GitHub release whose tag is that same version, without a `v`
-   (`2.1.1`), and attach three files:
+   (`2.1.2`), and attach three files:
    - `.pio/build/metalio_eink4_plus-gh_release/firmware.bin` (not
      `firmware.factory.bin`), renamed to
-     `crosspoint-2.1.1-metalio_eink4_plus.bin`. Devices running the build
+     `crosspoint-2.1.2-metalio_eink4_plus.bin`. Devices running the build
      without read aloud find it under **Check for Updates**.
-   - the two `flasher/firmware/zentalio-2.1.1-*-factory.bin` files, for people
+   - the two `flasher/firmware/zentalio-2.1.2-*-factory.bin` files, for people
      who install by hand at address `0x0`.
 4. Publish the `flasher/` folder, with `flasher/firmware/`, to the `gh-pages`
    branch, so the web installer offers the new version. `.gitignore` leaves
@@ -154,7 +160,9 @@ table, and devices without read aloud would install it as an update.
 ## Licenses
 
 Zentalio keeps CrossPoint's licenses. Poppins is under the SIL Open Font License
-(`lib/EpdFont/builtinFonts/source/Poppins/OFL.txt`). The read-aloud engine,
+(`lib/EpdFont/builtinFonts/source/Poppins/OFL.txt`). The chess pieces are drawn
+from Noto Sans Symbols 2, under the same license
+([licenses/fonts.txt](licenses/fonts.txt)). The read-aloud engine,
 voice model and lexicon are under Apache-2.0 and MIT; see
 [licenses/read-aloud.txt](licenses/read-aloud.txt).
 
