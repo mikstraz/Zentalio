@@ -113,6 +113,22 @@ The Home screen is the main entry point to the firmware. From here you can navig
 
 When saved reading progress is available, Lyra shows the percentage and a progress bar below the book title and author.
 
+**Zentalio home (Metalio E-Ink4-Plus):** with the **Zentalio** theme, Home has five pages. Swipe left or right, tap the dots, or use the front Left and Right or the side buttons to change page. On the Highlights page, the side buttons scroll a long highlight instead. The bar at the bottom opens the Library, Browse Files, File Transfer, Plugins or OPDS (when set up) and Settings. The bar stays on those screens and marks the one that is open, so you can go from any of them to another, or back to **Home**, with one tap. On a screen opened from Settings or the Library, a tap on the marked tab returns to that tab's first screen. Lists end above the bar and scroll as before. Screens that have turned Wi-Fi on (File Transfer, Plugins, OPDS) restart the reader when you leave them, with a short loading message; after a tap on the bar, the reader then opens the screen you tapped.
+
+- **Today**: the book to continue, with its cover, progress and the time left at your reading pace. **Continue Reading** opens it. In builds with read aloud, the headphones button (EPUB books only) opens it and starts reading aloud.
+- **Highlights**: a random clipping from your five most recent books. Swipe up or down, or use the side buttons, to scroll a long one. The shuffle button shows another; the arrow opens its book.
+- **Goals**: books finished this year against your **Yearly Book Goal**, and reading time this month and this week against your **Weekly Reading Goal**. The pencil button opens **Settings → Display**, where you set both goals.
+- **Reading time**: a bar chart of this week or this month, your streak of reading days, your daily average and the number of books read.
+- **Meditate**: a meditation timer. Choose 5, 10, 15, 20 or 30 minutes and tap **Start** or press **Confirm**.
+  - The timer shows a ring with one part for each minute and updates the screen once a minute.
+  - **Pause** (or **Confirm**) stops the timer; **Resume** (or **Confirm**) starts it again. **End** finishes early, and so does Back (on this reader, a swipe in from the left edge). A session of a minute or more counts towards your streak of days and your minutes this week. Both figures need the clock, and the history is kept on the SD card.
+  - The device stays awake while the timer runs. A paused timer lets the device sleep; sleep ends the session and keeps its full minutes.
+  - On the summary, **Again** starts the same session once more, and **Done** (or Back) returns Home.
+  - In builds with read aloud the timer has sound, and the page shows three tiles for it. **Calm sound** is a quiet tone with a soft bowl stroke now and then. **Interval bell** rings once every five minutes. **End bell** is always on: three rings when the full time is over, but not when you end early. One bell also marks the start. The side buttons change the volume, which is the **Read Aloud Volume** setting.
+  - Builds without read aloud have no speaker support: the timer is silent and the sound tiles are not shown.
+
+The statistics come from the reading sessions saved on the SD card. They need the clock: set it in **Settings → System → Clock**.
+
 ### 3.2 Reading Mode
 
 See [Reading Mode](#4-reading-mode) below for more information.
@@ -135,6 +151,8 @@ The Library indexes up to 4,096 supported books on the SD card and shows their t
 - **Author** groups books by author. Up sorts A-Z and down sorts Z-A.
 
 `My Clippings.txt` and `crash_report.txt` are not listed in the Library. They remain available in the file browser.
+
+**Cover view (Zentalio theme, Metalio E-Ink4-Plus):** with the **Zentalio** theme, the Library opens on book covers, six to a page, each with its title below. Swipe left or right, or tap beside the page dots, to change page; tap a cover to open the book. **Recent** (newest first), **Title** and **Author** (both A-Z) above the covers choose the order. The side buttons move a frame from cover to cover and **Confirm** opens the framed book; before a frame is shown, **Confirm** opens the first cover on the page. A book without a cover image shows a card with its title and author. The first time a page is shown, the device prepares its covers and saves them on the SD card for later visits. The button at the top right opens the list described below, for search, groups and book options; the arrow at its top left returns to the covers. **Home** on the bottom bar returns Home.
 
 On a button-only device:
 
@@ -216,7 +234,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
 
 - **Sleep Screen**: Which sleep screen to display when the device sleeps:
   
-  - "Dark" (default) - The default dark Crosspoint logo sleep screen
+  - "Dark" (default) - The default dark sleep screen with the CrossPoint logo. On the Metalio E-Ink4-Plus it shows the Zentalio logo, and with the Zentalio theme also the last book; see [Sleep Screen](#37-sleep-screen)
   - "Light" - The same default sleep screen, on a white background
   - "Custom" - Custom images from the SD card; see [Sleep Screen](#37-sleep-screen) below for more information
   - "Cover" - The book cover image
@@ -261,6 +279,9 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   - "Lyra" - The new theme for Crosspoint featuring rounded elements and menu icons
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "RoundedRaff" - A rounded theme with additional visual styling
+  - "Zentalio" - Metalio E-Ink4-Plus only: the Poppins font, a [Home Screen](#31-home-screen) of reading statistics and a [Library](#34-library-screen) of book covers
+
+- **Yearly Book Goal** and **Weekly Reading Goal (Hours)**: The goals the Zentalio home measures your reading against.
 
 - **UI Font**: Choose the font used for menus, library titles, and other interface text. See [Menu Fonts](docs/sd-card-fonts.md#menu-fonts) for supported files and sizes.
 
@@ -275,6 +296,8 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   
   - "Noto Sans" (default) - Google's sans-serif font
   - Installed SD card families
+
+- **Read Aloud Voice** and **Read Aloud Volume** (builds with read aloud only): Choose the voice, "Cassidy" or "Mark", and how loud it speaks.
 
 - **Reader Font Size**: Choose a point size. The built-in font offers 12, 14, 16, and 18 pt. Direct TTF/OTF/TTC fonts offer every whole point size from 8 pt up to a device-dependent maximum. A `.cpfont` family offers the sizes installed for that family.
 
@@ -373,7 +396,7 @@ Side buttons, and Taps and gestures where supported by the device. See the
 
 - **Refresh Library** (**Settings → Library**): Rescan the SD card for books while preserving the arrival history of books already in the index.
 
-- **Check for updates**: Check for Crosspoint firmware updates over Wi-Fi. Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card. Neither option is available on the BOOX Picco, which is updated over USB. On the EEGO A4, installation progress updates in roughly 10% steps. The screen may flash once when the result appears.
+- **Check for updates**: Check for firmware updates over Wi-Fi. Zentalio checks its own releases (github.com/mikstraz/Zentalio). Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card. Neither option is available on the BOOX Picco, or in builds with read aloud, which are updated over USB. On the EEGO A4, installation progress updates in roughly 10% steps. The screen may flash once when the result appears.
 
 - **Plugins** (**Settings → Connectivity**): Enable or disable SD-card plugins. Clean installs start disabled; upgrades with existing plugins are kept enabled automatically. Disabling plugins leaves all plugin files on the SD card but stops plugin discovery and execution until they are enabled again.
   - Enabling plugins immediately adds **Plugins** to the Home screen, even when no plugins are installed yet. Sideloaded SD-card plugins work without Plugin Hub.
@@ -588,14 +611,16 @@ The **Sleep Screen** setting controls what is displayed when the device goes to 
 
 | Mode               | Behavior                                                                                                                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Dark** (default) | The CrossPoint logo on a dark background.                                                                                    |
-| **Light**          | The CrossPoint logo on a white background.                                                                                   |
+| **Dark** (default) | The CrossPoint logo on a dark background. On the Metalio E-Ink4-Plus, see the note below the table.                          |
+| **Light**          | The same screen on a white background.                                                                                       |
 | **Custom**         | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found.                             |
 | **Cover**          | The cover of the currently open book. Falls back to **Dark** if no book is open.                                             |
 | **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading. |
 | **Transparent**    | A BMP or PNG overlay drawn over the current screen. Supports PNG and 32-bit BGRA alpha transparency, and treats white as transparent in regular BMPs. Falls back to **Dark** if no valid overlay image is found. |
 | **Cover + Transparent** | The **Transparent** overlay drawn over the cover of the last opened book, from any screen. Falls back to **Transparent** behavior if there is no book cover, and to the plain cover if no valid overlay image is found. |
 | **None**           | A blank screen.                                                                                                              |
+
+**Metalio E-Ink4-Plus:** **Dark** and **Light** show the Zentalio logo. With the **Zentalio** theme they also show the book you read last: its cover, title and author, how far you are and the time left at your reading pace, and below that today's reading time, your streak of reading days and the books finished this year against your goal. The reading figures need the clock. When no book has been opened yet, the logo is shown alone. A mode that falls back to **Dark** (see the table) also shows the logo alone.
 
 #### Cover settings
 
@@ -737,6 +762,7 @@ Available options include:
 - **Look Up** – Select a word on the current page and show its dictionary definition (see [docs/dictionary.md](docs/dictionary.md)). Requires a dictionary to be selected in **Settings → Reader → Dictionary**.
 - **Bluetooth Page Turner** – Toggle Bluetooth for the saved remote. This entry appears after pairing a remote in **Settings → Connectivity → Bluetooth Page Turner** and disappears if that selected remote is forgotten.
 - **Create Clipping** – Select a range of text on the current page and save it as a highlighted clipping.
+- **Read Aloud** – Read the book aloud from the current page, turning pages as it goes *(builds with read aloud only)*. Tap the screen or press **Confirm** or **Back** to stop; turning or jumping to another page also stops it. The device does not go to sleep while it reads.
 - **View Clippings** – Open this book's saved clippings *(shown after the first clipping is saved)*.
 - **Reading Orientation** – Cycle through screen orientations without leaving the reader.
 - **Auto Turn (Pages Per Minute)** – Cycle through automatic page turn speed options for hands-free reading.

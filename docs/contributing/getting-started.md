@@ -116,6 +116,11 @@ use the [normal build command](#build).
 pio run --target upload
 ```
 
+The Metalio E-Ink4-Plus read-aloud build (`metalio_eink4_plus_tts`) uses its
+own partition table. Moving to it, or back from it, needs a full USB flash of
+the target build: `pio run -e <environment> -t upload`, or its
+`firmware.factory.bin` written at `0x0`.
+
 ## First checks before opening a PR
 
 ```sh

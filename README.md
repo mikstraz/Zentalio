@@ -1,3 +1,167 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/zentalio/zentalio-logo-dark.svg">
+    <img src="docs/images/zentalio/zentalio-logo.svg" alt="Zentalio" width="420">
+  </picture>
+</p>
+
+# Zentalio
+
+Zentalio is a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)
+for the **Metalio E-Ink 4 Plus**: a quiet, minimal reading firmware. It adds:
+
+- **Read aloud**: offline text to speech on the device, with two voices
+  (Cassidy and Mark). The voice is stored in the device's internal flash, so it
+  stays when you change the SD card.
+- **Zentalio home screen**: five pages that you swipe between. **Today** shows
+  your book's cover and progress, **Highlights** a random saved clipping (long
+  ones scroll), **Goals** your yearly book goal and this month's and week's
+  reading time, **Reading time** a chart of this week or this month, and
+  **Meditate** a meditation timer. The reading numbers come from your own
+  reading sessions.
+- **Cover library**: the Library opens on your books' covers, six to a page with
+  their titles. Swipe through the pages and tap a cover to read. The list button
+  opens the full list, with search.
+- **One bar for everything**: the bar at the bottom of Home stays on the
+  Library, Files, File Transfer, Plugins and Settings screens and marks the one
+  that is open.
+- **Meditation timer**: 5 to 30 minutes, shown as a ring with one part for each
+  minute. In the read-aloud build it plays a calm background tone and bells
+  through the speaker.
+- **Sleep screen**: the book you are reading, your progress, today's reading
+  time, your streak and your yearly goal, with the Zentalio mark.
+- **Poppins** as the interface font in the Zentalio theme.
+
+> **Status:** tested in the desktop simulator only. It has not run on a real
+> reader yet, so expect rough edges. To go back, the
+> [CrossPoint installer](https://crosspointreader.com/install) has a Metalio
+> entry; going back has not been tried from Zentalio yet.
+
+| Today | Library | Highlights |
+| --- | --- | --- |
+| ![Today page](docs/images/zentalio/home-today.png) | ![Library](docs/images/zentalio/library.png) | ![Highlights page](docs/images/zentalio/home-highlights.png) |
+
+| Goals | Reading time | Meditate |
+| --- | --- | --- |
+| ![Goals page](docs/images/zentalio/home-goals.png) | ![Reading time page](docs/images/zentalio/home-week.png) | ![Meditate page](docs/images/zentalio/home-meditate.png) |
+
+| Meditation timer | Sleep screen | Settings |
+| --- | --- | --- |
+| ![Meditation timer](docs/images/zentalio/meditate-timer.png) | ![Sleep screen](docs/images/zentalio/sleep.png) | ![Settings](docs/images/zentalio/settings.png) |
+
+The screenshots come from the desktop simulator, with public-domain books from
+Project Gutenberg. The simulator draws in black and white; the device shows the
+same layout with gray tones.
+
+## Install
+
+The easiest way is the web installer: **<https://mikstraz.github.io/Zentalio/>**.
+Open it in Chrome or Edge on a computer, connect the reader with a USB-C data
+cable, choose a build and press **Connect and install**. The page has the
+details, and a way to install by hand.
+
+Before you start: turn the reader on (the cable alone does not wake it), close
+the USB Drive screen if it is open, and charge the battery. Your books and
+settings on the SD card are not touched.
+
+On Linux the browser may not be allowed to open the serial port. Add a udev
+rule once, then plug the reader in again:
+
+```sh
+echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", MODE="0666"' | sudo tee /etc/udev/rules.d/99-esp.rules
+sudo udevadm control --reload
+```
+
+There are two builds:
+
+| Build | Notes |
+| --- | --- |
+| With read aloud | One app slot, so the voice fits in flash. It cannot update itself: install new versions from the web installer, over USB. |
+| Without read aloud | Normal flash layout. **Settings → System → Check for Updates** installs new Zentalio releases from this repository. The meditation timer is silent in this build. |
+
+If the Zentalio home does not appear after installing, choose **Settings →
+Display → UI Theme → Zentalio**.
+
+## Build from source
+
+Clone with `git clone --recursive`: the FreeInk SDK is a submodule, and this
+fork's SDK branch carries the speaker driver. Then follow the
+[build setup](docs/contributing/getting-started.md).
+
+| Build | Command |
+| --- | --- |
+| With read aloud | `pio run -e metalio_eink4_plus_tts` |
+| Without read aloud | `pio run -e metalio_eink4_plus` |
+
+The first read-aloud build downloads the voice model and the pronunciation
+lexicon (about 8.5 MB) from Hugging Face and checks their SHA-256. To build
+offline, put `inflect_atom_v3_q4_0.gguf` and `lexicon.alx` in a folder and set
+`CROSSPOINT_VOICE_DATA_DIR` to that folder.
+
+Flash your own build over USB in either of two ways. Both write the partition
+table and, for read aloud, the voice data:
+
+- `pio run -e metalio_eink4_plus_tts -t upload`
+- write `.pio/build/metalio_eink4_plus_tts/firmware.factory.bin` at address
+  `0x0` with esptool 5.5 or newer:
+  `esptool --chip esp32s31 --port PORT write-flash 0x0 firmware.factory.bin`
+
+The esptool that PlatformIO installs for this board is older than 5.5. It does
+not turn off the chip's watchdog timers over USB, which can restart the reader
+in the middle of a write (esptool 5.5.0 fixed this for the ESP32-S31). If
+`upload` stops, use the web installer or a newer esptool.
+
+### Publishing an update
+
+Releases are made by hand. CrossPoint's **Compile Release** workflow would
+build all eleven CrossPoint devices and attach its own
+`crosspoint-<version>-metalio_eink4_plus.bin`. Keep that workflow disabled in
+this repository (**Actions → Compile Release → Disable workflow**).
+
+1. Raise `version` under `[crosspoint]` in `platformio.ini`, for example to
+   `2.1.1`, and push the change.
+2. Build both: `pio run -e metalio_eink4_plus-gh_release` and
+   `pio run -e metalio_eink4_plus_tts`, one after the other. Then run
+   `python3 scripts/make_flasher_bundle.py`, which writes the installer's files
+   to `flasher/firmware/`.
+3. Publish a GitHub release whose tag is that same version, without a `v`
+   (`2.1.1`), and attach three files:
+   - `.pio/build/metalio_eink4_plus-gh_release/firmware.bin` (not
+     `firmware.factory.bin`), renamed to
+     `crosspoint-2.1.1-metalio_eink4_plus.bin`. Devices running the build
+     without read aloud find it under **Check for Updates**.
+   - the two `flasher/firmware/zentalio-2.1.1-*-factory.bin` files, for people
+     who install by hand at address `0x0`.
+4. Publish the `flasher/` folder, with `flasher/firmware/`, to the `gh-pages`
+   branch, so the web installer offers the new version. `.gitignore` leaves
+   `flasher/firmware/` out, so add it with `git add -f`.
+
+Never attach the read-aloud firmware to a release under the
+`crosspoint-<version>-metalio_eink4_plus.bin` name. It uses another partition
+table, and devices without read aloud would install it as an update.
+
+## Read aloud
+
+- While reading, press **Confirm** (or tap the middle of the page) and choose
+  **Read Aloud**. It starts on the current page and turns the pages as it reads.
+- On the Today page, the headphones button opens your book and starts reading
+  aloud (EPUB books only).
+- Tap the screen or press **Confirm** or **Back** to stop. Turning or jumping to
+  another page also stops it.
+- Choose the voice and volume in **Settings → Reader → Read Aloud Voice** and
+  **Read Aloud Volume**.
+
+## Licenses
+
+Zentalio keeps CrossPoint's licenses. Poppins is under the SIL Open Font License
+(`lib/EpdFont/builtinFonts/source/Poppins/OFL.txt`). The read-aloud engine,
+voice model and lexicon are under Apache-2.0 and MIT; see
+[licenses/read-aloud.txt](licenses/read-aloud.txt).
+
+The rest of this file is CrossPoint's own README.
+
+---
+
 # CrossPoint Reader
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
@@ -52,7 +216,7 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
   - OPDS browser with saved servers (up to 8), search, pagination, and direct download; hold Back for one second and release in a catalog to return to the main menu
   - OTA update checks and installs from GitHub releases
 
-- **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
+- **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff, and Zentalio on the Metalio E-Ink 4 Plus), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
 
 - **Localization**: 34 UI languages and counting, including CJK font fallback and RTL support.
 
