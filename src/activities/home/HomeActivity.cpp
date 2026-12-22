@@ -29,6 +29,9 @@
 #include "components/UITheme.h"
 #if CROSSPOINT_MODERN_THEME
 #include "activities/meditation/MeditationActivity.h"
+#if CROSSPOINT_CHESS
+#include "activities/chess/ChessActivity.h"
+#endif
 #include "components/themes/modern/ModernMeditate.h"
 #endif
 #include "fontIds.h"
@@ -677,6 +680,21 @@ void HomeActivity::loopModern() {
       } else {
         LOG_ERR("HOME", "OOM: meditation timer");
       }
+      break;
+    case ModernHomeUi::Action::Chess:
+#if CROSSPOINT_CHESS
+      // Keep the chosen level, then run the game over Home; back here, the page shows
+      // the game as it was left.
+      APP_STATE.saveToFile();
+      if (auto game = makeUniqueNoThrow<ChessActivity>(renderer, mappedInput, APP_STATE.chessLevel)) {
+        startActivityForResult(std::move(game), [this](const ActivityResult&) {
+          RenderLock lock;
+          modernUi->refresh(recentBooks);
+        });
+      } else {
+        LOG_ERR("HOME", "OOM: chess (%u bytes)", static_cast<unsigned>(sizeof(ChessActivity)));
+      }
+#endif
       break;
     case ModernHomeUi::Action::None:
       break;

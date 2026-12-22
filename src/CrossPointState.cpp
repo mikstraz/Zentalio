@@ -50,6 +50,9 @@ void CrossPointState::toJson(JsonDocument& doc) const {
   doc["meditationSound"] = meditationSound;
   doc["meditationIntervalBell"] = meditationIntervalBell;
 #endif
+#if CROSSPOINT_CHESS
+  doc["chessLevel"] = chessLevel;
+#endif
 }
 
 bool CrossPointState::fromJson(JsonVariantConst doc) {
@@ -68,6 +71,9 @@ bool CrossPointState::fromJson(JsonVariantConst doc) {
   meditationMinutes = doc["meditationMinutes"] | static_cast<uint8_t>(10);
   meditationSound = doc["meditationSound"] | true;
   meditationIntervalBell = doc["meditationIntervalBell"] | false;
+#endif
+#if CROSSPOINT_CHESS
+  chessLevel = doc["chessLevel"] | static_cast<uint8_t>(1);
 #endif
   return true;
 }

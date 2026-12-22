@@ -64,6 +64,11 @@ void drawMarkSmall(const GfxRenderer& r, int x, int y);
 // The small circle and the wordmark on one line, MARK_SMALL_HEIGHT tall, centered on centerX.
 void drawLogoLine(const GfxRenderer& r, int centerX, int top);
 
+// Draws a 1-bit image at its own size with its top left corner at (x, y): row-major,
+// most significant bit first, rows padded to a byte. Set bits are painted black, or
+// white when black is false; the other pixels stay.
+void drawBits(const GfxRenderer& r, const uint8_t* bits, int width, int height, int x, int y, bool black = true);
+
 // A white rounded square with a thin outline; the caller draws the icon inside.
 void drawRoundButton(const GfxRenderer& r, int x, int y, int size);
 // A flame in a box of size pixels: the mark of a streak of days.

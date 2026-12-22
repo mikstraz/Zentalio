@@ -27,6 +27,10 @@ class CrossPointState : public PersistableStore<CrossPointState> {
   bool meditationSound = true;
   bool meditationIntervalBell = false;
 #endif
+#if CROSSPOINT_CHESS
+  // The computer's strength in chess: 0 easy, 1 medium, 2 hard.
+  uint8_t chessLevel = 1;
+#endif
 
   static const char* getFilePath() { return "/.crosspoint/state.json"; }
   void toJson(JsonDocument& doc) const;

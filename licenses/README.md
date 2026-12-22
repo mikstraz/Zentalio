@@ -45,7 +45,7 @@ The `scripts/` directory contains CrossPoint's changes to those dependencies.
 | ESP-IDF | Apache-2.0 and separate terms for some components. |
 | GCC runtime libraries | Their source grants include the GCC Runtime Library Exception. |
 | Copied utilities, browser code, and Unicode data | `borrowed-code.txt`. |
-| Built-in fonts and SD card fonts | `fonts.txt`. |
+| Built-in fonts, SD card fonts, and the chess piece shapes | `fonts.txt`. |
 | Hyphenation data | `hyphenation.txt`. |
 | Read aloud: NanoVoice.cpp, ggml, Inflect Atom voice model and lexicon | Apache-2.0 and MIT, in `read-aloud.txt`. Only in `metalio_eink4_plus_tts` builds. |
 | Lucide and Feather icons | `freeink-sdk/libs/assets/Icons/lucide/LICENSE`. |

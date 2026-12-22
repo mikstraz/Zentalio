@@ -135,12 +135,9 @@ void drawRoundButton(const GfxRenderer& r, const int x, const int y, const int s
   r.drawRoundedRect(x, y, size, size, 2, radius, true);
 }
 
-namespace {
-constexpr int LOGO_GAP = 30;
-
-// Draws a 1-bit image (row-major, most significant bit first, 1 = ink) at its own
-// size, one fillRect per run of ink.
-void drawBits(const GfxRenderer& r, const uint8_t* bits, const int width, const int height, const int x, const int y) {
+// One fillRect per run of set bits.
+void drawBits(const GfxRenderer& r, const uint8_t* bits, const int width, const int height, const int x, const int y,
+              const bool black) {
   const int rowBytes = (width + 7) / 8;
   for (int row = 0; row < height; ++row) {
     const uint8_t* line = bits + row * rowBytes;
@@ -156,10 +153,13 @@ void drawBits(const GfxRenderer& r, const uint8_t* bits, const int width, const 
       }
       const int start = col;
       while (col < width && ((line[col >> 3] >> (7 - (col & 7))) & 1) != 0) ++col;
-      r.fillRect(x + start, y + row, col - start, 1, true);
+      r.fillRect(x + start, y + row, col - start, 1, black);
     }
   }
 }
+
+namespace {
+constexpr int LOGO_GAP = 30;
 }  // namespace
 
 const int LOGO_HEIGHT = ZentalioMarkHeight + LOGO_GAP + ZentalioWordmarkHeight;

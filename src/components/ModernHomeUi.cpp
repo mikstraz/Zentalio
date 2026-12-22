@@ -21,6 +21,11 @@
 #include "ClippingStore.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
+#if CROSSPOINT_CHESS
+#include <Memory.h>
+
+#include "chess/ChessStore.h"
+#endif
 #include "components/UITheme.h"
 #include "components/icons/recent.h"
 #include "components/themes/BaseTheme.h"
@@ -206,6 +211,9 @@ bool ModernHomeUi::fits(const GfxRenderer& renderer) { return modernDraw::fits(r
 void ModernHomeUi::refresh(const std::vector<RecentBook>& books) {
   stats = readingStats::summary(books.empty() ? std::string() : books.front().path);
   meditation = meditationLog::summary();
+#if CROSSPOINT_CHESS
+  loadChess();
+#endif
   statsDay = stats.today;
   greetingPart = greetingPartFor(stats);
   std::vector<std::string> paths;
@@ -345,6 +353,11 @@ void ModernHomeUi::render(const RecentBook* book, const int progressPercent) con
     case 3:
       drawReadingTime();
       break;
+#if CROSSPOINT_CHESS
+    case PAGE_CHESS:
+      drawChess();
+      break;
+#endif
     default:
       drawMeditate();
       break;
@@ -360,6 +373,26 @@ void ModernHomeUi::drawMeditate() const {
                             modernMeditate::validLength(APP_STATE.meditationMinutes), APP_STATE.meditationSound,
                             APP_STATE.meditationIntervalBell);
 }
+
+#if CROSSPOINT_CHESS
+void ModernHomeUi::drawChess() const {
+  modernChess::drawPage(renderer, mainBottom(renderer), chessPage, APP_STATE.chessLevel);
+}
+
+void ModernHomeUi::loadChess() {
+  chessPage = modernChess::PageState();
+  // The whole game is replayed to find its position: about 7 KB, freed on return.
+  const auto game = makeUniqueNoThrow<chess::Game>();
+  if (!game) {
+    LOG_ERR("HOME", "OOM: chess page (%u bytes); showing a new game", static_cast<unsigned>(sizeof(chess::Game)));
+    return;
+  }
+  if (!chessStore::load(*game)) return;
+  chessPage.position = game->position();
+  chessPage.plies = static_cast<uint16_t>(game->plies());
+  chessPage.result = game->result();
+}
+#endif
 
 void ModernHomeUi::drawPageDots() const {
   const int top = dotsTop(renderer);
@@ -836,6 +869,24 @@ ModernHomeUi::Action ModernHomeUi::handleInput(MappedInputManager& input, const 
           }
         }
         return Action::None;
+#if CROSSPOINT_CHESS
+      case PAGE_CHESS: {
+        int level = 0;
+        switch (modernChess::hitPage(x, y, mainBottom(renderer), level)) {
+          case modernChess::PageHit::Level:
+            if (APP_STATE.chessLevel != level) {
+              APP_STATE.chessLevel = static_cast<uint8_t>(level);
+              redraw = true;
+            }
+            break;
+          case modernChess::PageHit::Play:
+            return Action::Chess;
+          case modernChess::PageHit::None:
+            break;
+        }
+        return Action::None;
+      }
+#endif
       default: {
         int length = 0;
         switch (modernMeditate::hitSetup(x, y, mainBottom(renderer), length)) {
@@ -896,6 +947,10 @@ ModernHomeUi::Action ModernHomeUi::handleInput(MappedInputManager& input, const 
         showMonth = !showMonth;
         redraw = true;
         return Action::None;
+#if CROSSPOINT_CHESS
+      case PAGE_CHESS:
+        return Action::Chess;
+#endif
       default:
         return Action::Meditate;
     }

@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "RecentBooksStore.h"
+#if CROSSPOINT_CHESS
+#include "components/themes/modern/ModernChess.h"
+#endif
 #include "meditation/MeditationLogCore.h"
 #include "stats/ReadingStatsCore.h"
 
@@ -17,8 +20,8 @@ class GfxRenderer;
 class MappedInputManager;
 
 // The Modern theme's home: pages swiped left and right (Today, Highlights, Goals,
-// Reading time, Meditate) over a tab bar. Laid out in panel pixels for a 684 px wide
-// portrait screen.
+// Reading time, Meditate, and Chess in builds with CROSSPOINT_CHESS) over a tab bar.
+// Laid out in panel pixels for a 684 px wide portrait screen.
 class ModernHomeUi {
  public:
   enum class Action : uint8_t {
@@ -32,12 +35,14 @@ class ModernHomeUi {
     Slot,  // the tab bar's optional tab: Plugins or OPDS
     Settings,
     EditGoals,
-    Meditate  // start a session with the choices in CrossPointState
+    Meditate,  // start a session with the choices in CrossPointState
+    Chess      // open the game at the level in CrossPointState
   };
   // Logical heights the cover thumbs are made at: 420 and 90 panel pixels.
   static constexpr int COVER_THUMB_HEIGHT = 280;
   static constexpr int HIGHLIGHT_THUMB_HEIGHT = 60;
-  static constexpr int PAGE_COUNT = 5;
+  static constexpr int PAGE_CHESS = 5;  // after Meditate, the last page without chess
+  static constexpr int PAGE_COUNT = CROSSPOINT_CHESS ? 6 : 5;
 
   explicit ModernHomeUi(GfxRenderer& renderer) : renderer(renderer) {}
 
@@ -88,11 +93,19 @@ class ModernHomeUi {
   void drawGoals() const;
   void drawReadingTime() const;
   void drawMeditate() const;
+#if CROSSPOINT_CHESS
+  void drawChess() const;
+  // Reads the saved game for the Chess page.
+  void loadChess();
+#endif
   void drawNoClock(int top) const;
 
   GfxRenderer& renderer;
   readingstats::Summary stats;
   meditationlog::Summary meditation;
+#if CROSSPOINT_CHESS
+  modernChess::PageState chessPage;
+#endif
   Highlight highlight;
   std::string highlightText;  // unwrapped, kept to re-wrap after a font change
   std::vector<RecentBook> highlightBooks;

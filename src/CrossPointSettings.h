@@ -20,6 +20,15 @@
 #define CROSSPOINT_MODERN_THEME 0
 #endif
 
+// Chess against the computer, as a page of the Modern home. Enabled per board in
+// platformio.ini; needs the Modern theme and a touch screen.
+#ifndef CROSSPOINT_CHESS
+#define CROSSPOINT_CHESS 0
+#endif
+#if CROSSPOINT_CHESS && !CROSSPOINT_MODERN_THEME
+#error "CROSSPOINT_CHESS needs CROSSPOINT_MODERN_THEME"
+#endif
+
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
  private:
   // Private constructor for singleton
