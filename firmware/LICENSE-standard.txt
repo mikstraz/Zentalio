@@ -4,12 +4,12 @@ Original CrossPoint code uses MIT, except where a file states other terms.
 Third-party code and assets keep their own licenses.
 The combined firmware executable uses GPLv3 because it includes wolfSSL.
 
-Firmware source revision: fab1e553e9af797cf023ba59f20254371e3c3bee
+Firmware source revision: 6572b1ff928295d654e428731b561f783a18c2aa
 Notice collection environment: metalio_eink4_plus-gh_release
-Source archive: https://github.com/mikstraz/Zentalio/archive/fab1e553e9af797cf023ba59f20254371e3c3bee.tar.gz
-Source and patches: https://github.com/mikstraz/Zentalio/tree/fab1e553e9af797cf023ba59f20254371e3c3bee
+Source archive: https://github.com/mikstraz/Zentalio/archive/6572b1ff928295d654e428731b561f783a18c2aa.tar.gz
+Source and patches: https://github.com/mikstraz/Zentalio/tree/6572b1ff928295d654e428731b561f783a18c2aa
 SDK source: https://github.com/mikstraz/freeink-sdk/tree/2a0483f1a239416ea3cf569897afaf28690da996
-Build instructions: https://github.com/mikstraz/Zentalio/blob/fab1e553e9af797cf023ba59f20254371e3c3bee/licenses/README.md
+Build instructions: https://github.com/mikstraz/Zentalio/blob/6572b1ff928295d654e428731b561f783a18c2aa/licenses/README.md
 
 GitHub's source archive omits SDK contents and downloaded libraries.
 Use the SDK revision and library source packages listed in this file.
